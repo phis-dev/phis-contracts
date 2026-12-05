@@ -15,6 +15,7 @@ and change at different moments.
 @phis/contracts/addon                what phis and a separately shipped Add-on promise each other
 @phis/contracts/payments             the approved Payment consumer, Provider and merchant-profile types
 @phis/contracts/billing              the Site's billing documents: archived, issued and numbered by Core, read by their person and staff
+@phis/contracts/taxes                a sale's tax through Core (taxes:v1), the tax service and the rate source an Add-on supplies
 @phis/contracts/access               the authorization vocabulary phis and @phis/ui both evaluate
 @phis/contracts/signals              the signal vocabulary and address grammar the UI declares in and phis validates
 @phis/contracts/catalog              the Module categories an Add-on declares, the UI groups by and a market filters on
@@ -30,7 +31,7 @@ and change at different moments.
 @phis/contracts/references           the Page reference grammar both sides derive and compare
 @phis/contracts/resource-links       the links from a Phi record into an Add-on's own system
 @phis/contracts/support              the Support ticket vocabulary
-@phis/contracts/entitlements         who holds which product: subjects, entries, their standing and the capability; a bundle's holder holds its parts
+@phis/contracts/entitlements         who holds which product: subjects, entries, their standing, delivery and the capability; a bundle's holder holds its parts
 @phis/contracts/products             the Site's product directory: products, states, the capability and the event
 @phis/contracts/users                a person of the Site for Add-ons: fields by role, the Site's address book, the user events
 @phis/contracts/identity-provider    a login provider an Add-on supplies (service kind, no Core delivery yet)
@@ -84,7 +85,13 @@ What it covers:
   receives a `PhisAddonEmittedEventSubject` with emitter, time, hop count, dedupe key and facts. Core's
   own events keep their bare names. `PHIS_ADDON_EVENT_MAX_HOPS` bounds a chain of handlers emitting.
 - **Runtime** -- `PhisAddonRuntimeV1`, `PhisAddonHandler`, `PhisAddonRequestContext`. The artifact
-  exports it under the name `phisAddon` (`PhisAddonRuntimeModuleV1`).
+  exports it under the name `phisAddon` (`PhisAddonRuntimeModuleV1`). The request context carries
+  `clientIp`, the visitor's address as Core verified it against its trusted proxies (`null` without a
+  browser), so an Add-on never reads forwarding headers.
+- **Secrets** -- `PhisAddonManifestV1.secrets` declares every secret the Add-on reads
+  (`PhisAddonSecretDescriptor`: `name`, `scope` `site` or `addon`, `description`, `flags` with
+  `PhisAddonSecretFlag.Required`); `secrets.read` refuses a name and scope not declared, and a hook's
+  `verification.secret` names one of them.
 - **Schema** -- `PhisAddonSchemaDescriptor` and its column, index and constraint descriptors. Tables are
   declared, not migrated by hand; phis applies them. A column points at Core through
   `PHIS_ADDON_CORE_REFERENCES` (`core.site`, `core.user`, `core.group`, `core.mediaAsset`); a `core.group`
@@ -98,7 +105,10 @@ What it covers:
   (`/identity-provider`: `PhisIdentityProviderAdapterV1` builds the address a browser is sent to and turns
   the callback into an issuer, subject and e-mail; Core keeps the transaction, accounts and sessions, and
   namespaces the issuer as `addon:<provider key>:<issuer>`). The Identity Provider kind is a contract
-  without a Core delivery yet: an installed implementation signs nobody in until the server builds it. `PHIS_SERVICE_KINDS` names them
+  without a Core delivery yet: an installed implementation signs nobody in until the server builds it.
+  Taxes (`/taxes`: `PhisTaxProviderV1` computes, records and reverses for `taxes:v1`) and Tax Rates
+  (`/taxes`: `PhisTaxRateSourceV1` states the countries and categories it covers, reports rates and offers
+  presets for the rate table Core keeps) are two kinds, which one Add-on may both supply. `PHIS_SERVICE_KINDS` names them
   and `PHIS_SERVICE_INTERFACE_DIGESTS` holds the digest of each kind's current interface; Core refuses an
   Add-on built against a different digest at install.
 - **Files on a row** -- `PhisAssetsCapabilityV1` (`assets:v1`). A client's file goes through `begin` and
@@ -173,12 +183,17 @@ What it covers:
   `PHIS_ADDON_TRANSLATION_CONTEXT_MAX`. Editor > Translations lists them beside a Page's words. Both take
   an optional `sourceLocale`, the texts' language: absent, the manifest's `sourceLocale`; what staff typed
   states the Site's (`PhisAddonRequestContext.site.sourceLocale`).
+- **Taxes** -- `PhisTaxesCapabilityV1` (`taxes:v1`, `/taxes`), granted per tax profile.
 - **Billing documents** -- `PhisBillingCapabilityV1` (`billing:v1`, `/billing`): an Add-on reads the
   documents of its own sales (`list` by `references`), and an Add-on its manifest declares as an issuer
   (`billing: { issues }`) and the Site's operator allowed as a source issues the merchant's own into Core:
   `issue` allocates the number from a series and fixes the content, `attachFile` adds the PDF once. The
   manifest's `billing.issuedBy` names the Add-ons that may issue for this Add-on's sales. Core's event
   `billing-document.changed` reaches the source and the consumer Add-on.
+- **Observing payments** -- an Add-on whose manifest asks (`payments: { observe: { reason } }`,
+  `PhisAddonPaymentsDescriptor`) and which the operator grants per payment profile
+  (`PhisPaymentProfileDraft.observers`) is told of every payment of that profile (`payment.changed`) and
+  reads them (`get`, `getRefund`, `listPayments`), never creating, refunding or changing one.
 - **Core capabilities** -- `PHIS_CORE_CAPABILITIES`, the catalogue ids an Add-on may require. Declare
   against these constants rather than spelling the ids out, and read the list before concluding that
   Core lacks something; phis's `SERVER_ADDONS.md` section 13 says what each one is for. Core separately validates delivery to
@@ -239,6 +254,15 @@ After a capture or a refund Core archives the Provider's documents (`listDocumen
 Accountant only); `totals.presentment` is what the customer saw in their own currency, informational and
 never part of Core's arithmetic. Every yes/no fact is a bit of a `flags` number with its flag object
 (`PhisPaymentFlag`, `PhisPaymentSubscriptionFlag`, `PhisPaymentFeatureFlag`, ...), never a boolean.
+Tax is either `none`, `stated` -- Core calculated it before the payment through `taxes:v1`
+(`pricing.taxes`: profile, calculation, business tax id handling), the Provider charges it as stated
+(`statedTaxes` on `create` and `charge`) and Core records it at capture (`PhisPayment.taxTransactionId`) and
+reverses it on a refund (`refund` with `tax`, `PhisPaymentRefund.taxTransactionId`) -- or
+`merchant-of-record`; a Provider never computes the merchant's tax in its checkout. A method states its
+`reach` (`PhisPaymentMethodReach`: payer countries, smallest and largest amount in the probed currency),
+recorded per policy. A line item names the `product` it sells and the `payee` whose money it is;
+`PhisPaymentPricingFeatureFlag.SplitsAmongPayees` says a Provider splits a payment among them.
+`totals.instrumentCountry` is the card's issuing country, kept as tax evidence.
 See the normative [Payment contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS.md)
 and [Stripe/profile contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS_STRIPE.md).
 
@@ -253,8 +277,25 @@ gap-free from the Site's number series (`PhisBillingNumberSeries`, template `PHI
 and shows a person all of theirs and Admin and Accountant all of them. A document never changes once
 issued; a correction is a credit note. `PhisBillingDocumentFlag` (`Voided`, `Credited`, `Detached`) and
 `PhisBillingNumberSeriesFlag` (`Closed`, `Used`) carry its yes/no facts. The manifest field `billing`
-(`PhisAddonBillingDescriptor`) declares what an Add-on issues and who may issue for it. Also re-exported
+(`PhisAddonBillingDescriptor`) declares what an Add-on issues and who may issue for it. A document's
+`totals.taxes` name the `jurisdiction` of each rate, and a document that prints tax names the recorded
+tax transaction it prints (`taxTransactionId`), which Core checks against the ledger. Also re-exported
 by `/addon`.
+
+## `/taxes`
+
+A sale's tax through Core (`taxes:v1`, `PhisTaxesCapabilityV1`): `calculate` before the payment, `record`
+when a sale without a payment is binding (an invoice on account; a payment under `stated` is recorded by Core
+at capture), `reverse` for a credit note or a write-off, `validateTaxId` (`format` or `registry`), and
+`coverage` of a rates profile's table per country and category. A consumer is granted named operations on
+named tax profiles (`PhisTaxProfileGrant`). A profile is Core's built-in rates engine
+(`PHIS_TAX_RATES_PROVIDER_KEY`: the operator's table, `PhisTaxRate`) or a tax service an Add-on supplies
+(service kind `@phis/server/service/taxes`, `PhisTaxProviderV1`). Rates for the table come from rate sources,
+Add-ons of their own service kind (`@phis/server/service/tax-rates`, `PhisTaxRateSourceV1`): each states what
+it covers, reports rates (`PhisTaxRateReport`) and may offer presets (`PhisTaxRatePreset`); Core ships none,
+proposes what a source reports and changes a row only when a person confirms. Which source proposes where
+several cover a country is an order in Core's settings. The yes/no facts are `PhisTaxProviderFeatureFlag`,
+`PhisTaxRateFlag`, `PhisTaxCalculationFlag` and `PhisTaxRateSourceFeatureFlag`. Also re-exported by `/addon`.
 
 ## `/access`
 

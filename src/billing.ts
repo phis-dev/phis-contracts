@@ -6,6 +6,7 @@ import type {
   PhisPaymentSubscriptionId,
   PhisPaymentTaxCategory,
 } from "./payments.js";
+import type { PhisTaxTransactionId } from "./taxes.js";
 
 /**
  * Billing documents: every invoice, receipt, credit note, reminder and confirmation of a Site, in one place
@@ -107,7 +108,12 @@ export type PhisBillingDocumentContent = {
   lines: readonly PhisBillingDocumentLine[];
   totals: {
     net: PhisPaymentMoney;
-    taxes: readonly { rate: string; base: PhisPaymentMoney; tax: PhisPaymentMoney }[];
+    /**
+     * One entry per jurisdiction and rate. `jurisdiction` as `PhisPaymentAddition.jurisdiction` ("DE",
+     * "US-CA"), so an OSS invoice names the member state whose rate it charged; `null` where the document
+     * states none.
+     */
+    taxes: readonly { rate: string; jurisdiction: string | null; base: PhisPaymentMoney; tax: PhisPaymentMoney }[];
     total: PhisPaymentMoney;
   };
   servicePeriod: { from: string; to: string } | null;
@@ -173,6 +179,8 @@ export type PhisBillingDocument = {
   reference: string;
   payment: { paymentId: PhisPaymentId; refundId: PhisPaymentRefundId | null } | null;
   subscription: { subscriptionId: PhisPaymentSubscriptionId; periodIndex: number | null } | null;
+  /** The tax transaction whose tax it prints: a sale for an invoice, a reversal for a credit note; `null` where none. */
+  taxTransactionId: PhisTaxTransactionId | null;
   /** The document this one corrects or refers to: a credit note's or a reminder's invoice; `null` otherwise. */
   correctsId: PhisBillingDocumentId | null;
   /** Until when Core keeps it; then the file and the record go. */
@@ -206,6 +214,12 @@ export type PhisBillingDocumentIssueInput = {
   correctsId?: PhisBillingDocumentId;
   payment?: { paymentId: PhisPaymentId; refundId: PhisPaymentRefundId | null } | null;
   subscription?: { subscriptionId: PhisPaymentSubscriptionId; periodIndex: number | null } | null;
+  /**
+   * The recorded tax this document prints. Core checks that `content.totals.taxes` equal the transaction's,
+   * per jurisdiction and rate, so a document never prints a tax the ledger does not hold. Required where any
+   * `totals.taxes` entry has a non-zero `tax`; absent or `null` otherwise.
+   */
+  taxTransactionId?: PhisTaxTransactionId | null;
   /** `follows`: the PDF is attached next, once the number is known. `none`: no file; only for `receipt` and `confirmation`. */
   file: "follows" | "none";
 };

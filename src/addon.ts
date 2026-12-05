@@ -17,6 +17,7 @@ import type {
   PhisAddonCommandHandler,
   PhisAddonEventHandler,
   PhisAddonJobHandler,
+  PhisSecretScope,
   PhisSiteAccess,
 } from "./capabilities.js";
 import type {
@@ -28,6 +29,7 @@ import type {
 import type { PhiAddonMediaLimits } from "./server-capabilities.js";
 import type { PhisAddonUsersAccess } from "./users.js";
 import type { PhisAddonBillingDescriptor } from "./billing.js";
+import type { PhisAddonPaymentsDescriptor } from "./payments.js";
 import type { PhisAddonProductDescriptor } from "./products.js";
 import type { PhisAddonQueryCatalog } from "./queries.js";
 import type { PhisAddonSchemaDescriptor } from "./schema.js";
@@ -69,8 +71,8 @@ export type PhisAddonApiRouteDescriptor = {
  * check here moves it in front of the handler: Core verifies over the raw body, and a handler that runs
  * has already been vouched for.
  *
- * `secret` names one of this Add-on's own declared secrets, so the value an operator set is never in the
- * manifest. `deliveryIdHeader` names the header the provider identifies a delivery with; where it is
+ * `secret` names one of this Add-on's own declared secrets (`PhisAddonManifestV1.secrets`), so the value
+ * an operator set is never in the manifest. `deliveryIdHeader` names the header the provider identifies a delivery with; where it is
  * given, Core refuses a delivery it has already accepted, which is what makes a webhook retried after a
  * timeout harmless.
  */
@@ -236,6 +238,34 @@ export type PhisAddonSettingDescriptor = {
   /** Answered when the operator has set nothing. Absent means the Add-on must handle null. */
   default?: string | number | boolean;
 };
+
+/**
+ * One secret this Add-on reads through `secrets:v1`, by the name and scope it reads it under.
+ *
+ * Declared so the operator learns from the manifest rather than from a README what to set, and so a
+ * missing one shows when the Add-on is checked or enabled for a Site rather than as `null` at the first
+ * call. `secrets.read` refuses a name and scope the manifest does not declare -- the same closing over the
+ * owner the capability already does for the Site.
+ */
+export type PhisAddonSecretDescriptor = {
+  /** The name `secrets.read` asks for; unique per scope within this Add-on. */
+  name: string;
+  /** `site`: set per Site; `addon`: one value shared by every Site the Add-on runs on (`PhisSecretScope`). */
+  scope: PhisSecretScope;
+  /** One line the operator and the Site's Admin read: what it is and where it comes from. */
+  description: string;
+  /** `PhisAddonSecretFlag`. */
+  flags: number;
+};
+
+/** Bit flags of `PhisAddonSecretDescriptor.flags`. */
+export const PhisAddonSecretFlag = {
+  /**
+   * The Add-on does not work without it: an unset one is reported when the Add-on is checked or enabled
+   * for a Site. Without the bit the Add-on works without it and reads `null`.
+   */
+  Required: 1 << 0,
+} as const;
 
 /**
  * Who may hand out one of this Add-on's roles.
@@ -425,6 +455,12 @@ export type PhisAddonManifestV1 = {
    */
   settings?: PhisAddonSettingDescriptor[];
   /**
+   * The secrets this Add-on reads. Absent means none, and `secrets.read` then refuses every name.
+   *
+   * Optional for the reason `settings` is: it arrived after the manifest version was in the wild.
+   */
+  secrets?: PhisAddonSecretDescriptor[];
+  /**
    * The roles this Add-on defines. Absent means it defines none.
    *
    * Optional for the same reason `settings` is: a manifest built before the field existed had not
@@ -524,6 +560,12 @@ export type PhisAddonManifestV1 = {
    */
   billing?: PhisAddonBillingDescriptor;
   /**
+   * What this Add-on asks of payments it did not create (`payments:v1`): to observe the payments of the
+   * profiles the Site's operator grants it (`observe`). Absent means it observes none; the payments it
+   * creates as a consumer need no declaration. Optional for the reason `settings` is.
+   */
+  payments?: PhisAddonPaymentsDescriptor;
+  /**
    * The tables this Add-on owns, or null when it owns none.
    *
    * There is no list of migration steps beside it. The descriptor is the desired shape; what has been
@@ -612,6 +654,13 @@ export type PhisAddonRequestContext = {
    * reads the texts as they were written.
    */
   locale: string | null;
+  /**
+   * The visitor's address as Core verified it against its trusted proxies; `null` where no browser stands
+   * behind the request (internal, operator, a command) or Core could not verify one. For what depends on
+   * where a visitor is -- the market a Shop offers, the IP country a tax calculation keeps as evidence --
+   * so an Add-on never reads forwarding headers itself, which a visitor can write. Looked up, never stored.
+   */
+  clientIp: string | null;
   /**
    * What Core hands this request, bound to the Site and actor above.
    *

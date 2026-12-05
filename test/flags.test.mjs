@@ -5,8 +5,15 @@ import assert from "node:assert/strict";
 import * as payments from "../dist/payments.js";
 import * as billing from "../dist/billing.js";
 import * as entitlements from "../dist/entitlements.js";
-import { PHIS_ADDON_EVENTS, PHIS_CORE_CAPABILITIES } from "../dist/core.js";
+import {
+  PHIS_ADDON_EVENTS,
+  PHIS_CORE_CAPABILITIES,
+  PHIS_SERVICE_INTERFACE_DIGESTS,
+  PHIS_SERVICE_INTERFACE_VERSIONS,
+  PHIS_SERVICE_KINDS,
+} from "../dist/core.js";
 import * as products from "../dist/products.js";
+import * as taxes from "../dist/taxes.js";
 import { PhisTranslationProbeFlag, PhisTranslationResultFlag } from "../dist/translation.js";
 import { PhiTimelineEntryFlag } from "../dist/timeline.js";
 import { PhisMediaAssetV1Flag } from "../dist/media-library.js";
@@ -15,7 +22,8 @@ import { PhisSupportForwardingProbeFlag, PhisSupportForwardRequestFlag } from ".
 import { PhisMediaStorageProbeFlag, PhisMediaStorageProvisionFlag } from "../dist/media-storage.js";
 import { PhiSearchIndexWriteResultFlag, PhiSearchSnippetSegmentFlag } from "../dist/search.js";
 import { PhisThreadReaderFlag } from "../dist/threads.js";
-import { PhisAddonInstallationFlag } from "../dist/addon.js";
+import { PhisAddonInstallationFlag, PhisAddonSecretFlag } from "../dist/addon.js";
+import * as addonIndex from "../dist/addon-index.js";
 
 const flagObjects = {
   PhisPaymentFlag: payments.PhisPaymentFlag,
@@ -46,6 +54,11 @@ const flagObjects = {
   PhiSearchSnippetSegmentFlag,
   PhisThreadReaderFlag,
   PhisAddonInstallationFlag,
+  PhisAddonSecretFlag,
+  PhisTaxProviderFeatureFlag: taxes.PhisTaxProviderFeatureFlag,
+  PhisTaxRateFlag: taxes.PhisTaxRateFlag,
+  PhisTaxCalculationFlag: taxes.PhisTaxCalculationFlag,
+  PhisTaxRateSourceFeatureFlag: taxes.PhisTaxRateSourceFeatureFlag,
 };
 
 for (const [name, flags] of Object.entries(flagObjects)) {
@@ -60,6 +73,9 @@ for (const [name, flags] of Object.entries(flagObjects)) {
 test("the switching and settlement flags have the bits the design names", () => {
   assert.equal(payments.PhisPaymentSubscriptionFlag.CustomerActionRequired, 1);
   assert.equal(payments.PhisPaymentSubscriptionFlag.CancelAtPeriodEnd, 2);
+  assert.equal(payments.PhisPaymentSubscriptionFlag.TaxRefused, 4);
+  assert.equal(payments.PhisPaymentPricingFeatureFlag.SplitsAmongPayees, 8);
+  assert.equal(entitlements.PhisEntitlementStateFlag.Renews, 2);
   assert.equal(payments.PhisPaymentFeatureFlag.PartialRefund, 8);
   assert.equal(payments.PhisPaymentCurrencyFeatureFlag.SettlementRecords, 1);
   assert.equal(billing.PhisBillingDocumentFlag.Detached, 4);
@@ -75,10 +91,28 @@ test("the limits are stated", () => {
   assert.equal(billing.PHIS_BILLING_DOCUMENT_NUMBER_MAX_LENGTH, 40);
   assert.equal(entitlements.PHIS_ENTITLEMENT_LIST_MAX, 500);
   assert.equal(entitlements.PHIS_ENTITLEMENT_NAMED_MAX, 100);
+  assert.equal(entitlements.PHIS_ENTITLEMENT_DELIVERY_LABEL_MAX, 80);
 });
 
 test("a product's Counted and AccountRequired keep the bits a Site package proposal gives them", () => {
   assert.equal(products.PhisProductFlag.Counted, products.PhisSitePackageProductFlag.Counted);
   assert.equal(products.PhisProductFlag.AccountRequired, products.PhisSitePackageProductFlag.AccountRequired);
   assert.equal(products.PHIS_PRODUCT_TERMS_FLAG_MASK, products.PhisProductFlag.Free | products.PhisProductFlag.AccountRequired);
+});
+
+test("taxes:v1 is a Core capability, and taxes and tax rates are two service kinds", () => {
+  assert.equal(PHIS_CORE_CAPABILITIES.taxes, "@phis/server/taxes:v1");
+  assert.equal(PHIS_SERVICE_KINDS.taxes, "@phis/server/service/taxes");
+  assert.equal(PHIS_SERVICE_KINDS.taxRates, "@phis/server/service/tax-rates");
+  assert.equal(taxes.PHIS_TAX_RATES_PROVIDER_KEY, "@phis/server/taxes/rates");
+  assert.equal(addonIndex.PHIS_TAX_RATES_PROVIDER_KEY, taxes.PHIS_TAX_RATES_PROVIDER_KEY, "/addon re-exports /taxes");
+});
+
+test("every service kind has interface version 1 and the digest its documented recipe gives", async () => {
+  const { createHash } = await import("node:crypto");
+  for (const kind of Object.values(PHIS_SERVICE_KINDS)) {
+    assert.equal(PHIS_SERVICE_INTERFACE_VERSIONS[kind], 1, kind);
+    const digest = createHash("sha256").update(`phi-server-service-kind:${kind}:v1`).digest("hex");
+    assert.equal(PHIS_SERVICE_INTERFACE_DIGESTS[kind], digest, kind);
+  }
 });

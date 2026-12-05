@@ -6,7 +6,8 @@
  * PAYMENTS.md and PAYMENTS_STRIPE.md for authority, durability and Provider mapping requirements.
  *
  * `amount` is always the consumer's base amount. Under a pricing policy other than `final`/`none` the
- * Provider adds tax, shipping and discounts on top of it and reports the customer's total with its parts
+ * customer's total is the base plus its parts: under `stated` the tax Core calculated through `taxes:v1`
+ * before the payment, under `merchant-of-record` the Provider's own, and shipping and discounts as stated
  * (PAYMENTS.md section 12); authorized, captured and refunded funds are measured against that total.
  *
  * Every yes/no fact here is a bit of a `flags` number, read against the flag object named beside it
@@ -15,6 +16,8 @@
 
 import type { PhisBillingDocumentIssuer } from "./billing.js";
 import type { PhisEntitlementSubject } from "./entitlements.js";
+import type { PhisProductId } from "./products.js";
+import type { PhisTaxCalculationId, PhisTaxTransactionId } from "./taxes.js";
 
 export type PhisPaymentId = string;
 export type PhisPaymentOperationId = string;
@@ -313,6 +316,24 @@ export type PhisPaymentFeatures = {
   currency: PhisPaymentCurrencyFeatures;
   /** The documents the Provider issues for this method's payments under the probed policy. Absent or `null`: none. */
   documents?: PhisPaymentDocumentFeatures | null;
+  /** Whom and how much this method can charge in the probed currency. */
+  reach: PhisPaymentMethodReach;
+};
+
+/**
+ * Whom and how much one method can charge, in the probed currency, as the Provider documents it. A
+ * consumer checks a destination against it when it is saved, rather than learning at a customer's
+ * checkout that TWINT takes Swiss payers only; the payment itself is still decided when it is made. Under
+ * `merchant-of-record`, `merchantOfRecord.countries` applies besides. The probe is asked per currency, so
+ * the amounts need no currency of their own.
+ */
+export type PhisPaymentMethodReach = {
+  /** ISO 3166-1 alpha-2 codes of the countries the method takes payers from; `null`: the Provider states no limit. */
+  customerCountries: readonly string[] | null;
+  /** The smallest amount one payment may have, in minor units of the probed currency; `null`: no bound stated. */
+  minMinor: string | null;
+  /** The largest amount one payment may have, in minor units of the probed currency; `null`: no bound stated. */
+  maxMinor: string | null;
 };
 
 /** Bit flags of `PhisPaymentFeatures.flags`: what a method can do with a payment once it exists. */
@@ -480,6 +501,12 @@ export type PhisPaymentStatus =
 export type PhisPayment = {
   id: PhisPaymentId;
   reference: string;
+  /**
+   * The Add-on that created it: whose `reference` and whose line items' `payee`s these are. A consumer reads
+   * only its own, so it learns nothing new here; an observer (`PhisPaymentProfileObserverGrant`) reads the
+   * payments of several consumers and needs to know whose words it is reading.
+   */
+  consumerAddonId: string;
   profileKey: string;
   mode: "test" | "live";
   /** The consumer's base amount; the customer pays `totals.total` once the Provider reports it. */
@@ -509,6 +536,12 @@ export type PhisPayment = {
   /** The subscription and the period this payment settles; both `null` for a payment outside one. */
   subscriptionId: PhisPaymentSubscriptionId | null;
   periodIndex: number | null;
+  /**
+   * Under `stated`: the tax transaction Core recorded when the payment was captured, `null` until then and
+   * under every other handling. Setting it raises `version` and emits `payment.changed`, so a consumer that
+   * issues an invoice reads it from there (`billing:v1` issue input `taxTransactionId`).
+   */
+  taxTransactionId: PhisTaxTransactionId | null;
 };
 
 /** Bit flags of `PhisPayment.flags`. */
@@ -676,6 +709,13 @@ export const PhisPaymentSubscriptionFlag = {
   CustomerActionRequired: 1 << 0,
   /** No further period is charged or requested; the subscription ends when the paid one does. */
   CancelAtPeriodEnd: 1 << 1,
+  /**
+   * Under `stated`: Core could not calculate the open period's tax for a reason it will not overcome by
+   * itself (`no_rate`, `location_insufficient`). Nothing is charged or requested until the terms change
+   * (`changeSubscriptionPrice`, `changeSubscription`); the grace runs on. An unreachable engine sets
+   * nothing: the attempt is postponed as for an unreachable Provider. Set and cleared with `payment.changed`.
+   */
+  TaxRefused: 1 << 2,
 } as const;
 
 export type PhisPaymentSubscriptionPeriod = {
@@ -835,7 +875,13 @@ export type PhisPaymentErrorCode =
   /** Asked again too soon; the answer names nothing and changes nothing. */
   | "rate_limited"
   /** The change would cost more than the `expectedDue` the customer was shown; quote again. */
-  | "quote_outdated";
+  | "quote_outdated"
+  /** The stated calculation was made for other lines, customer, basis or currency, or `amount` is not its `base`. */
+  | "tax_calculation_mismatch"
+  /** The stated calculation can no longer be recorded; calculate again and, where the amount changed, ask again. */
+  | "tax_calculation_expired"
+  /** The tax profile or its engine cannot answer now; nothing was charged. */
+  | "tax_unavailable";
 
 export type PhisPaymentOperation = {
   id: PhisPaymentOperationId;
@@ -849,9 +895,11 @@ export type PhisPaymentRefund = {
   id: PhisPaymentRefundId;
   paymentId: PhisPaymentId;
   amount: PhisPaymentMoney;
-  /** The tax or discount share of this refund when the Provider reports one; informational. */
+  /** The tax or discount share of this refund: under `stated` the reversal's tax, else what the Provider reports; informational. */
   additions: readonly PhisPaymentAddition[] | null;
   status: "pending" | "succeeded" | "failed" | "canceled";
+  /** Under `stated`: the reversal Core recorded once the refund succeeded; `null` until then and otherwise. */
+  taxTransactionId: PhisTaxTransactionId | null;
 };
 
 export type PhisPaymentCommandResult = {
@@ -919,6 +967,11 @@ export type PhisPaymentPolicyRecording = {
   documents: PhisPaymentDocumentFeatures | null;
   /** `null` where no method sells as Merchant of Record under this policy (always under any `tax` but `merchant-of-record`). */
   merchantOfRecord: PhisPaymentMerchantOfRecordFeatures | null;
+  /**
+   * The union over the policy's methods: countries joined (`null` where any method states no limit), the
+   * smallest `minMinor` and the largest `maxMinor` (`null` where any method states none).
+   */
+  reach: PhisPaymentMethodReach;
 };
 
 /**
@@ -954,9 +1007,9 @@ export type PhisPaymentProfileSummary = {
 
 export interface PhisPaymentsCapabilityV1 {
   /**
-   * The Site's profiles this consumer's grant includes `read` on, retired ones too, by `profileKey`. Where
-   * a profile is chosen -- a Shop's destination -- rather than typed. The profiles without such a grant
-   * are not named, as everywhere else. Not from a hook (`forbidden`).
+   * The Site's profiles this consumer's grant includes `read` on, and those this Add-on observes, retired
+   * ones too, by `profileKey`. Where a profile is chosen -- a Shop's destination -- rather than typed. The
+   * profiles without such a grant are not named, as everywhere else. Not from a hook (`forbidden`).
    */
   listProfiles(): Promise<readonly PhisPaymentProfileSummary[]>;
   listMethods(input: {
@@ -998,8 +1051,21 @@ export interface PhisPaymentsCapabilityV1 {
   }): Promise<{ mode: PhisPaymentCollectionMode; features: PhisPaymentIntervalFeatures } | null>;
   /** Core binds Site/consumer/profile; the consumer checks access to its business resource. */
   create(input: PhisPaymentCreateInput): Promise<PhisPaymentCommandResult>;
+  /** The consumer's own payment under `read`, or one of a profile this Add-on observes; `null` otherwise. */
   get(paymentId: PhisPaymentId): Promise<PhisPayment | null>;
+  /**
+   * Payments of one profile, newest first: the consumer's own under `read`, or every payment of a profile
+   * this Add-on observes, whoever created it. `limit` defaults to 50 and is at most 100; `cursor` is the
+   * answer's, `null` on the last page. For an observer catching up; what happens next it is told by
+   * `payment.changed`. Not from a hook (`forbidden`).
+   */
+  listPayments(input: {
+    profileKey: string;
+    cursor?: string | null;
+    limit?: number;
+  }): Promise<{ payments: readonly PhisPayment[]; cursor: string | null }>;
   getOperation(operationId: PhisPaymentOperationId): Promise<PhisPaymentOperation | null>;
+  /** As `get`: the consumer's own payment's refund, or one of a payment this Add-on observes. */
   getRefund(refundId: PhisPaymentRefundId): Promise<PhisPaymentRefund | null>;
   /** Customer continuation; never captures a manually authorized payment. */
   complete(input: PhisPaymentCommandInput): Promise<PhisPaymentCommandResult>;
@@ -1014,6 +1080,13 @@ export interface PhisPaymentsCapabilityV1 {
   refund(input: PhisPaymentCommandInput & {
     minor: string;
     reason: string;
+    /**
+     * Only under `stated`; refused otherwise (`invalid_input`). Absent or `null`: the tax is reversed in
+     * proportion to the refunded money over the lines. A list names what each line gives back, tax included
+     * (an item returned), adding up to `minor`; `all` only for a refund of everything still captured. Core
+     * reverses once the refund has succeeded.
+     */
+    tax?: "all" | readonly { reference: string; minor: string }[] | null;
   }): Promise<PhisPaymentCommandResult>;
   getStoredMethod(storedMethodId: PhisPaymentStoredMethodId): Promise<PhisPaymentStoredMethod | null>;
   /** The payer's stored methods under one profile, newest first; ended ones included. */
@@ -1220,6 +1293,11 @@ export type PhisPaymentProviderCommand = {
       expiresAt?: string | null;
       /** As `PhisPaymentCreateInput.customerEmail`; sent only where the consumer stated one. */
       customerEmail?: string | null;
+      /**
+       * Exactly under `stated`: the calculation's `tax` additions, to charge and show as stated -- the
+       * Provider computes no tax and reports none of its own; `null` under every other handling.
+       */
+      statedTaxes: readonly PhisPaymentAddition[] | null;
     }
   | {
       /**
@@ -1237,6 +1315,8 @@ export type PhisPaymentProviderCommand = {
       /** `scheduled`: a period of an agreement fell due; `unscheduled`: the merchant decided to charge. */
       sequence: "scheduled" | "unscheduled";
       notificationUrl: string;
+      /** Exactly under `stated`: the period's calculated `tax` additions; `null` under every other handling. */
+      statedTaxes: readonly PhisPaymentAddition[] | null;
     }
   | { action: "complete" | "cancel"; binding: PhisPaymentProviderBinding }
   | { action: "capture"; binding: PhisPaymentProviderBinding; minor: string }
@@ -1583,6 +1663,18 @@ export type PhisPaymentProfileGrant = {
   };
 };
 
+/**
+ * An Add-on the operator allowed to observe one profile's payments: one it did not create, such as a payout
+ * or a statement standing on what sellers sold. It is told of every payment of the profile (`payment.changed`,
+ * the `payment` facts) and reads them (`get`, `getRefund`, `listPayments`, `listProfiles`), and nothing more:
+ * it never creates, completes, captures, cancels or refunds one, and their subscriptions, stored methods,
+ * operations, documents and settlements stay the consumer's. Only for an Add-on whose manifest asks
+ * (`PhisAddonPaymentsDescriptor.observe`); withdrawn, it is told and reads nothing further.
+ */
+export type PhisPaymentProfileObserverGrant = {
+  observerAddonId: string;
+};
+
 /** Operator-controlled references and grants; contains no credential values. */
 export type PhisPaymentProfileDraft = {
   key: string;
@@ -1590,9 +1682,30 @@ export type PhisPaymentProfileDraft = {
   mode: "test" | "live";
   credentialReferences: Readonly<Record<string, string>>;
   grants: readonly PhisPaymentProfileGrant[];
+  /** The Add-ons that observe this profile's payments; empty where none does. */
+  observers: readonly PhisPaymentProfileObserverGrant[];
 };
 
-/** A payment event reaches only the consuming Add-on stored on that payment. */
+/**
+ * What an Add-on's manifest says about payments it did not create (`PhisAddonManifestV1.payments`).
+ *
+ * `observe`: it asks to be told of and to read the payments of the profiles the Site's operator grants it
+ * (`PhisPaymentProfileDraft.observers`); `reason` is the one line the operator reads before granting ("Pays
+ * each vendor its share"). Declared rather than taken, as `users.background` is: the manifest is covered by
+ * the digest, so what an installed Add-on may ask for is readable at install, and the grant stays the
+ * operator's, per profile. Core refuses an observer grant for an Add-on whose manifest does not ask. Absent:
+ * it observes nothing; the payments it creates itself as a consumer need no declaration. Requires
+ * `payments:v1`, through which it reads.
+ */
+export type PhisAddonPaymentsDescriptor = {
+  observe?: { reason: string };
+};
+
+/**
+ * A payment event reaches the consuming Add-on stored on that payment and, for the `payment` facts only,
+ * every Add-on observing the payment's profile (`PhisPaymentProfileObserverGrant`). The `subscription`
+ * facts reach the consumer alone.
+ */
 export type PhisPaymentChangedEventFacts = {
   event: "payment.changed";
   /**
@@ -1627,13 +1740,22 @@ export type PhisPaymentChangedEventFacts = {
 };
 
 /*
- * Pricing: how a consumer lets a Provider add tax, shipping and discounts to its base amount, and how
- * the Provider reports the customer's total with its parts. PAYMENTS.md section 12 states the rules Core
- * enforces; a Provider documents its mapping of the closed tax-category vocabulary to its own codes.
+ * Pricing: how a consumer states the parts of the customer's total -- the tax Core calculated, shipping,
+ * discounts -- or leaves the tax to a Provider that sells as Merchant of Record, and how the Provider
+ * reports the total with its parts. PAYMENTS.md section 12 states the rules Core enforces; a Provider
+ * documents its mapping of the closed tax-category vocabulary to its own codes.
  */
 
 export type PhisPaymentPricingBasis = "final" | "net";
-export type PhisPaymentTaxHandling = "none" | "provider" | "merchant-of-record";
+
+/**
+ * Who computes and owes a payment's tax. `none`: nobody. `stated`: Core calculated it before the payment
+ * (`taxes:v1`); the Provider charges it exactly as stated and computes nothing, the merchant owes it, and
+ * Core records it when the payment is captured. `merchant-of-record`: the Provider sells, computes and owes
+ * it. There is no handling in which a Provider computes the merchant's tax inside its checkout: that tax
+ * would never reach Core's ledger and could not tax a stored charge or an invoice.
+ */
+export type PhisPaymentTaxHandling = "none" | "stated" | "merchant-of-record";
 export type PhisPaymentPromotionCodes = "none" | "provider";
 
 /** What is sold, never a rate; each Provider maps the closed vocabulary to its own codes. */
@@ -1654,6 +1776,19 @@ export type PhisPaymentLineItem = {
   taxCategory: PhisPaymentTaxCategory;
   /** Provider-specific code overriding the category mapping, keyed by provider key. */
   providerTaxCodes: Readonly<Record<string, string>> | null;
+  /**
+   * The product of the Site's directory the line sells, or `null` where it sells none (a fee, a custom
+   * line). So a statement, a payout or a report can be made from payments without asking the seller.
+   */
+  product: PhisProductId | null;
+  /**
+   * Whose money the line is, as the consumer's own reference (a vendor of a marketplace); `null`: the
+   * Site's own. Opaque to Core. A Provider that declares `SplitsAmongPayees` routes each payee's share to
+   * the account it holds for that payee; any other Provider receives the field and does nothing with it.
+   * Whether the Site sells in its own name or as an agent, and how a payee comes to have an account, is
+   * the operator's setting in a payout Add-on, not this contract's.
+   */
+  payee: string | null;
 };
 
 /** A reduction the consumer decided; the Provider shows it and taxes the reduced amount. */
@@ -1689,13 +1824,42 @@ export type PhisPaymentPricing =
   | { basis: "final"; tax: "none" }
   | {
       basis: PhisPaymentPricingBasis;
-      tax: PhisPaymentTaxHandling;
+      tax: "none" | "merchant-of-record";
       lineItems: readonly PhisPaymentLineItem[];
       shipping: { minor: string; taxCategory: "shipping" } | null;
       discounts: readonly PhisPaymentDiscount[];
       promotionCodes: PhisPaymentPromotionCodes;
       customer: PhisPaymentCustomerDetails | null;
+    }
+  | {
+      basis: PhisPaymentPricingBasis;
+      tax: "stated";
+      lineItems: readonly PhisPaymentLineItem[];
+      shipping: { minor: string; taxCategory: "shipping" } | null;
+      discounts: readonly PhisPaymentDiscount[];
+      /** A code entered on the Provider's page would change the taxed base after the tax was stated. */
+      promotionCodes: "none";
+      /** Required: who was taxed, exactly as the calculation was asked for. */
+      customer: PhisPaymentCustomerDetails;
+      taxes: PhisPaymentStatedTaxes;
     };
+
+/**
+ * The tax a payment under `stated` carries. For `create`, Core checks that the calculation is this
+ * consumer's, not expired, not recorded, made for exactly these lines, shipping, discounts, basis, currency
+ * and customer, and that `amount` is its `base` (`tax_calculation_mismatch`, `tax_calculation_expired`).
+ */
+export type PhisPaymentStatedTaxes = {
+  /** A tax profile granted to the consumer with `calculate`. */
+  profileKey: string;
+  /**
+   * The calculation the customer was shown. `null` only in a subscription's `recurring` terms: Core then
+   * calculates each period itself before it charges or asks for it, with the period's start as tax date.
+   */
+  calculationId: PhisTaxCalculationId | null;
+  /** What a validated tax id does in the periods Core calculates itself. */
+  businessTaxIds: PhisPaymentBusinessTaxIdHandling;
+};
 
 /** The facts of a policy a method must support; `discounts` is the number of stated discounts. */
 export type PhisPaymentPricingSelector = {
@@ -1758,6 +1922,11 @@ export const PhisPaymentPricingFeatureFlag = {
    * alone may be changed. What the page finally taxed by comes back in `totals.customer` as always.
    */
   TakesCustomerDetails: 1 << 2,
+  /**
+   * The Provider splits a payment among its line items' `payee`s, paying each the share of its lines into an
+   * account it holds for that payee. Without it a `payee` is carried and nothing else happens.
+   */
+  SplitsAmongPayees: 1 << 3,
 } as const;
 
 export type PhisPaymentAdditionKind = "tax" | "shipping" | "discount";
@@ -1794,6 +1963,12 @@ export type PhisPaymentObservedTotals = {
    * arithmetic: amount, totals, captures, refunds and proration stay in the payment's currency.
    */
   presentment: PhisPaymentMoney | null;
+  /**
+   * The country that issued the payment instrument (a card's issuing country), ISO 3166-1 alpha-2, as the
+   * Provider reports it; `null` where the method has none or the Provider does not say. Location evidence
+   * for EU digital supplies, stored with the tax transaction under `stated`; it never decides anything.
+   */
+  instrumentCountry: string | null;
 };
 
 export type PhisPaymentTotals = PhisPaymentObservedTotals & {

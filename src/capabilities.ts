@@ -28,6 +28,7 @@ import type {
 import type { PhisDataCapabilityV1 } from "./queries.js";
 import type { PhisResourceLinksCapabilityV1 } from "./resource-links.js";
 import type { PhisSupportCapabilityV1 } from "./support.js";
+import type { PhisTaxesCapabilityV1 } from "./taxes.js";
 import type { PhisThreadsCapabilityV1 } from "./threads.js";
 import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts, PhisUsersCapabilityV1 } from "./users.js";
 
@@ -155,6 +156,8 @@ export type PhisAddonCapabilities = {
   translations?: PhisTranslationsCapabilityV1;
   /** The Site's billing documents: reading them by the access rules of `billing:v1`, and issuing the merchant's own as an allowed source. */
   billing?: PhisBillingCapabilityV1;
+  /** Calculating, recording and reversing tax on the tax profiles this Add-on was granted; Core owns the ledger. */
+  taxes?: PhisTaxesCapabilityV1;
 };
 
 /**
@@ -532,8 +535,8 @@ export type PhisAddonCommandHandler = (
  * this Site something, an event is this Site telling an Add-on something, and both run as the Add-on
  * rather than as a person.
  *
- * Thread delivery is bounded by a synced link. The Payment event reaches only its stored
- * consuming Add-on. The entitlement event and the product event reach every enabled Add-on that declares a handler for them. The asset event reaches only the Add-on whose slot it concerns. The user events reach every enabled Add-on that requires `users:v1` and declares a handler for them. The billing document event reaches the document's source Add-on and, where different, its consumer Add-on. The subject kind and event discriminate those two ownership models; approved
+ * Thread delivery is bounded by a synced link. The Payment event reaches its stored consuming Add-on and,
+ * for a payment's facts, every Add-on the operator let observe the payment's profile. The entitlement event and the product event reach every enabled Add-on that declares a handler for them. The asset event reaches only the Add-on whose slot it concerns. The user events reach every enabled Add-on that requires `users:v1` and declares a handler for them. The billing document event reaches the document's source Add-on and, where different, its consumer Add-on. The subject kind and event discriminate those two ownership models; approved
  * Payment facts are delivered through Core's durable owner-directed outbox.
  */
 export type PhisAddonEventFacts =

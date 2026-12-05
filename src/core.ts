@@ -98,6 +98,13 @@ export const PHIS_CORE_CAPABILITIES = {
    * contracts release before the server release that delivers it, both rolled out together.
    */
   billing: "@phis/server/billing:v1",
+  /**
+   * The tax of a sale (`taxes.ts`, `PhisTaxesCapabilityV1`): calculated before the payment by Core's rates
+   * engine or a tax service, recorded when the sale is binding, reversed when money goes back, in one
+   * ledger. Named here with the contracts release before the server release that delivers it, as `billing`
+   * was; an Add-on requiring it is refused by a Core that does not deliver it yet.
+   */
+  taxes: "@phis/server/taxes:v1",
 } as const;
 
 export type PhisCoreCapabilityId =
@@ -124,7 +131,10 @@ export const PHIS_ADDON_EVENTS = {
   /** The link itself is gone; what follows from that is the Add-on's own business. */
   threadLinkRemoved: "thread.link.removed",
   paymentChanged: "payment.changed",
-  /** A subject's answer for a product may have changed; the handler reads the current one. */
+  /**
+   * A subject's answer for a product may have changed, or the supplier reported how far an entry is
+   * delivered; the handler reads the current state.
+   */
   entitlementChanged: "entitlement.changed",
   /** A product was registered, changed, released or moved to another state; the handler reads it. */
   productChanged: "product.changed",
@@ -225,6 +235,24 @@ export const PHIS_SERVICE_KINDS = {
    * Google, Apple, GitHub, Microsoft and generic OpenID Connect stay Core's own providers.
    */
   identityProvider: "@phis/server/service/identity-provider",
+  /**
+   * Computing tax for Core: a tax service (Stripe Tax, Avalara, ...) behind `taxes:v1`.
+   *
+   * A kind because Core owns the question, the ledger and the profiles; what the implementation's engine
+   * is, is its own business. The interface is `PhisTaxProviderV1` in `@phis/contracts/taxes`. Core's own
+   * rates engine is no Add-on and is not one of these.
+   */
+  taxes: "@phis/server/service/taxes",
+  /**
+   * Telling Core the tax rates of the countries it covers, and offering presets, for the rate table Core
+   * keeps (`PhisTaxRateSourceV1` in `@phis/contracts/taxes`).
+   *
+   * A kind of its own, separate from `taxes`, because it answers another question: a source never
+   * computes a sale's tax, and a tax service is not a source by being one. An Add-on may supply both, with
+   * two adapters. Several may be installed at once; the Site's administrator orders them in Core's
+   * settings, and every change a source proposes waits for a person's confirmation.
+   */
+  taxRates: "@phis/server/service/tax-rates",
 } as const;
 
 export type PhisServiceKind =
@@ -256,6 +284,8 @@ export const PHIS_SERVICE_INTERFACE_VERSIONS: Readonly<Record<PhisServiceKind, n
   [PHIS_SERVICE_KINDS.supportForwarding]: 1,
   [PHIS_SERVICE_KINDS.mediaSource]: 1,
   [PHIS_SERVICE_KINDS.identityProvider]: 1,
+  [PHIS_SERVICE_KINDS.taxes]: 1,
+  [PHIS_SERVICE_KINDS.taxRates]: 1,
 };
 
 export const PHIS_SERVICE_INTERFACE_DIGESTS: Readonly<Record<PhisServiceKind, string>> = {
@@ -273,4 +303,8 @@ export const PHIS_SERVICE_INTERFACE_DIGESTS: Readonly<Record<PhisServiceKind, st
     "252af23499cf2c3ed0ee0ae36d3f50a13eae920c5125d0fadbdb14cf3c490c88",
   [PHIS_SERVICE_KINDS.identityProvider]:
     "38807b1dbef2bf6deea31d9eb78c5ccbbcc508b402493044832ba06df79f3aa9",
+  [PHIS_SERVICE_KINDS.taxes]:
+    "e0434a9f0db8a2928fe50381092b57482a30aad7e3acecced48eb0686749c541",
+  [PHIS_SERVICE_KINDS.taxRates]:
+    "66df0d11baf2398e47dae77f865b8e1995d4fa359f9dcf37e09e94e3a541e4d5",
 };
