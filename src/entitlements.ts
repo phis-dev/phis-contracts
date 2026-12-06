@@ -172,8 +172,10 @@ export type PhisEntitlementDelivery = {
  * `Renews` (`flags`) is set while at least one of those entries is bound to a subscription that has not
  * ended and is not cancelled at its period end -- also while it is `past_due`. An entry without a
  * subscription (lifetime, written by hand) never sets it, so `Renews` never stands without `Entitled`.
- * `InGrace` (`flags`) is set exactly while `paidUntil` lies in the past and `until` ahead: the answer
- * counts only by a grace. It never stands without `Entitled`.
+ * `InGrace` (`flags`) is set exactly while the payment for the current period is overdue and `until` lies
+ * ahead: the answer counts only by a grace. Overdue means past `paidUntil` -- except under the collection
+ * mode `invoice`, where it means past the due date of the period's invoice (a renewal invoice not yet due
+ * is not overdue, whatever its `dueDays`). It never stands without `Entitled`.
  * `quantity` is the product's own: on a counted product the sum over the valid entries on the product
  * itself -- 0 when it is held through bundles only, since a bundle is never counted -- and null on one that
  * does not count or when nobody is entitled; Core counts no use.
