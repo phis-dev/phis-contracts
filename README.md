@@ -531,6 +531,13 @@ cannot declare it.
 A Form's `layout.size` (`"small"` or `"medium"`, anything else refused; absent is `medium`) is the size
 the descriptor is drawn at where its placement states none: a placement's own size wins over it.
 
+A refusal text with values (`errors.<code>` as `{ template, params, otherwise }`) names each value by a field
+name of the answer (`product`) or a dotted path into it (`document.paymentState.state`, `period.index`,
+`periodRefusal.error`, `lines.0.label`; `isPhiFormAnswerPath`). `resolvePhiFormErrorText` -- also the
+resolver for a success text with values -- reads them with `readPhiFormAnswerValue`: own data properties
+only, never a prototype's and never through a getter, an index only into an array. A value that is missing,
+empty, or neither a string nor a finite number makes the text `otherwise`.
+
 ## Admission rule
 
 Per subpath, and narrow on purpose. Name the two parties and the sentence they promise each other; if that

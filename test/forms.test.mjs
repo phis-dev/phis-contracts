@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 
 import {
   PHI_FORM_RESPONSIVE_MODES,
+  isPhiFormAnswerPath,
   parsePhiFormDescriptor,
+  readPhiFormAnswerValue,
+  resolvePhiFormErrorText,
   resolvePhiFormLayout,
   resolvePhiFormResponsiveValue,
   statedPhiFormGridRange,
@@ -246,4 +249,59 @@ test("options carry a preview, a group heading and a parent, and hold text or nu
   assert.throws(() => parsePhiFormDescriptor(formOf(field("c", { options: [{ value: Number.NaN, label: label("x", "X") }] }))), /value must be a non-empty string or a finite number/u);
   assert.throws(() => parsePhiFormDescriptor(formOf(field("c", { options: [{ value: "a", label: label("x", "X"), preview: { kind: "color" } }] }))), /preview\.kind must be "font" or "background"/u);
   assert.throws(() => parsePhiFormDescriptor(formOf(field("c", { options: [{ value: "a", label: label("x", "X"), group: "Classic" }] }))), /group must be a Form text descriptor/u);
+});
+
+const literal = (value) => ({ kind: "literal", value });
+const template = (text, params) => ({ template: literal(text), params, otherwise: literal("Recorded.") });
+
+test("an answer path is a field name or a dotted path, an index only after the first segment", () => {
+  for (const path of ["product", "document.paymentState.state", "period.index", "periodRefusal.error", "lines.0.label", "a_1.b2.10"]) {
+    assert.equal(isPhiFormAnswerPath(path), true, path);
+  }
+  for (const path of ["", "0.label", "document.", ".state", "document..state", "lines.01", "lines.-1", "a b", "a.b-c", 7, null, "a".repeat(201)]) {
+    assert.equal(isPhiFormAnswerPath(path), false, String(path));
+  }
+});
+
+test("readPhiFormAnswerValue reads own data properties only, an index only into an array", () => {
+  const answer = JSON.parse('{"document":{"paymentState":{"state":"paid"},"lines":[{"label":"Pro"}]},"__proto__":{"polluted":"yes"}}');
+  assert.equal(readPhiFormAnswerValue(answer, "document.paymentState.state"), "paid");
+  assert.equal(readPhiFormAnswerValue(answer, "document.lines.0.label"), "Pro");
+  assert.equal(readPhiFormAnswerValue(answer, "document.lines.1.label"), undefined);
+  assert.equal(readPhiFormAnswerValue(answer, "document.lines.length"), undefined);
+  assert.equal(readPhiFormAnswerValue(answer, "document.paymentState.0"), undefined);
+  assert.equal(readPhiFormAnswerValue(answer, "document.constructor"), undefined);
+  assert.equal(readPhiFormAnswerValue(answer, "document.toString"), undefined);
+  assert.equal(readPhiFormAnswerValue({}, "__proto__"), undefined);
+  // An own "__proto__" key of parsed JSON is data, not the prototype.
+  assert.equal(readPhiFormAnswerValue(answer, "__proto__.polluted"), "yes");
+  assert.equal(readPhiFormAnswerValue(Object.create({ inherited: "no" }), "inherited"), undefined);
+  let ran = false;
+  const withGetter = { get secret() { ran = true; return "x"; } };
+  assert.equal(readPhiFormAnswerValue(withGetter, "secret"), undefined);
+  assert.equal(ran, false);
+  assert.equal(readPhiFormAnswerValue(null, "a"), undefined);
+  assert.equal(readPhiFormAnswerValue({ a: "x" }, "a.b"), undefined);
+  assert.equal(readPhiFormAnswerValue({ "a.b": "x" }, "a.b"), undefined);
+});
+
+test("resolvePhiFormErrorText fills dotted paths into the answer and says otherwise where one is not a value", () => {
+  const answer = {
+    document: { paymentState: { state: "paid", paidMinor: "1200" } },
+    period: { index: 3 },
+    periodRefusal: { code: "invalid_state", error: "The period is settled." },
+  };
+  assert.equal(resolvePhiFormErrorText(template("Now %1, period %2.", ["document.paymentState.state", "period.index"]), answer), "Now paid, period 3.");
+  assert.equal(resolvePhiFormErrorText(template("Not settled: %1", ["periodRefusal.error"]), answer), "Not settled: The period is settled.");
+  assert.equal(resolvePhiFormErrorText(template("Now %1.", ["document.paymentState"]), answer), "Recorded.");
+  assert.equal(resolvePhiFormErrorText(template("Now %1.", ["periodRefusal.error"]), { periodRefusal: null }), "Recorded.");
+  assert.equal(resolvePhiFormErrorText(template("Now %1.", ["document.constructor"]), answer), "Recorded.");
+  assert.equal(resolvePhiFormErrorText(template("%1 left.", ["product"]), { product: " Lamp " }), "Lamp left.");
+});
+
+test("a refusal template takes dotted params and refuses what is no answer path", () => {
+  const errors = (params) => ({ ...form({ options: [{ value: "en", label: label("en", "English") }] }), errors: { refused: template(params.map((_, index) => `%${index + 1}`).join(" "), params) } });
+  assert.deepEqual(parsePhiFormDescriptor(errors(["document.paymentState.state", "lines.0.label"])).errors.refused.params, ["document.paymentState.state", "lines.0.label"]);
+  assert.throws(() => parsePhiFormDescriptor(errors(["0.label"])), /dotted path/u);
+  assert.throws(() => parsePhiFormDescriptor(errors(["document..state"])), /dotted path/u);
 });

@@ -387,7 +387,11 @@ export type PhiFormSuccessDescriptor = {
 export type PhiFormErrorTemplateDescriptor = {
   /** The sentence, `%1` to `%n` for `params`. Its source text holds exactly those placeholders. */
   template: PhiFormTextDescriptor;
-  /** Names of the refusal's body fields the placeholders take, in order. At least one, no repeats. */
+  /**
+   * The refusal's body values the placeholders take, in order: a field name (`product`) or a dotted path into
+   * the body (`document.paymentState.state`, `periodRefusal.error`, `lines.0.label`), as
+   * `isPhiFormAnswerPath` reads it. At least one, no repeats.
+   */
   params: readonly string[];
   /** What the form says without the values. No placeholder of its own. */
   otherwise: PhiFormTextDescriptor;
@@ -479,7 +483,46 @@ function readTextDescriptor(value: unknown, path: string): PhiFormTextDescriptor
 }
 
 const PHI_FORM_TEXT_PLACEHOLDER_PATTERN = /%(\d+)/gu;
-const PHI_FORM_ERROR_PARAM_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const PHI_FORM_ANSWER_PATH_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|0|[1-9][0-9]{0,8}))*$/u;
+const PHI_FORM_ANSWER_PATH_MAX_LENGTH = 200;
+
+/**
+ * Whether `value` names a value of an answer as a refusal's or a success's template takes it: a field name
+ * (`product`), or a dotted path into the answer (`document.paymentState.state`, `period.index`,
+ * `periodRefusal.error`, `lines.0.label`). Each segment is a name -- letters, digits and `_`, not starting
+ * with a digit -- and a segment after the first may be an array index (`0`, `12`). At most 200 characters.
+ */
+export function isPhiFormAnswerPath(value: unknown): value is string {
+  return typeof value === "string" && value.length <= PHI_FORM_ANSWER_PATH_MAX_LENGTH && PHI_FORM_ANSWER_PATH_PATTERN.test(value);
+}
+
+/**
+ * The value `path` names in `answer` (`isPhiFormAnswerPath`), or `undefined` where any step is missing. Only
+ * the answer's own data properties are read -- never one its prototype holds (`constructor`, `__proto__`,
+ * `toString`), and never a getter, which is not run. A name segment reads a plain object's property, an index
+ * segment an array's element; a name on an array (`length`) or an index on an object reads nothing.
+ */
+export function readPhiFormAnswerValue(answer: unknown, path: string): unknown {
+  if (!isPhiFormAnswerPath(path)) {
+    return undefined;
+  }
+  let current: unknown = answer;
+  for (const segment of path.split(".")) {
+    if (current === null || typeof current !== "object") {
+      return undefined;
+    }
+    const index = /^[0-9]/u.test(segment);
+    if (Array.isArray(current) !== index) {
+      return undefined;
+    }
+    const own = Object.getOwnPropertyDescriptor(current, segment);
+    if (!own || !("value" in own)) {
+      return undefined;
+    }
+    current = own.value;
+  }
+  return current;
+}
 
 /** The text a translation is made from: what a reader without a label or a placed value would read. */
 function phiFormSourceText(text: PhiFormTextDescriptor) {
@@ -509,8 +552,10 @@ function readErrorTextDescriptor(value: unknown, path: string): PhiFormErrorText
     throw new Error(`${path}.params must name at least one field of the refusal.`);
   }
   const params = value.params.map((param, index) => {
-    if (typeof param !== "string" || !PHI_FORM_ERROR_PARAM_PATTERN.test(param)) {
-      throw new Error(`${path}.params[${index}] must be a field name (letters, digits, _): ${JSON.stringify(param)}.`);
+    if (!isPhiFormAnswerPath(param)) {
+      throw new Error(
+        `${path}.params[${index}] must be a field name or a dotted path into the refusal (letters, digits, _; an index after the first segment): ${JSON.stringify(param)}.`,
+      );
     }
     return param;
   });
@@ -1267,11 +1312,15 @@ export function resolvePhiFormText(
 }
 
 /**
- * What the form says for a refusal whose `code` maps to `text`, `body` being the refusal's answer.
+ * What the form says for a refusal whose `code` maps to `text`, `body` being the refusal's answer -- or, the
+ * same resolver for a success text with values (a Form Widget's `feedback.successText`), the accepted answer.
  *
- * A template is read in the visitor's language first and filled after, in one pass so that a value with
- * `%2` in it is not filled again. A value the body lacks, leaves empty, or holds as anything but a
- * string or a finite number makes it `otherwise` -- never the template with a gap or a `%1` in it.
+ * Each param is a field name or a dotted path into `body` (`document.paymentState.state`, `period.index`,
+ * `lines.0.label`), read by `readPhiFormAnswerValue`: own data properties only, never the prototype's, an
+ * index only into an array. A template is read in the visitor's language first and filled after, in one pass
+ * so that a value with `%2` in it is not filled again. A value the body lacks, leaves empty, or holds as
+ * anything but a string or a finite number (an object, an array, a boolean) makes it `otherwise` -- never the
+ * template with a gap or a `%1` in it.
  */
 export function resolvePhiFormErrorText(
   text: PhiFormErrorTextDescriptor,
@@ -1284,7 +1333,7 @@ export function resolvePhiFormErrorText(
   }
   const values: string[] = [];
   for (const param of text.params) {
-    const raw = body && Object.hasOwn(body, param) ? body[param] : undefined;
+    const raw = readPhiFormAnswerValue(body, param);
     const value = typeof raw === "string" ? raw.trim() : typeof raw === "number" && Number.isFinite(raw) ? String(raw) : "";
     if (!value) {
       return resolvePhiFormText(text.otherwise, labels, formConfig);
