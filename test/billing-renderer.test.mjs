@@ -30,6 +30,17 @@ test("a renderer declares at most 200 words, keys of 64 and words of 1000 charac
   assert.equal(renderer.PHIS_BILLING_RENDERER_TEXTS_CONTEXT, "billing document");
 });
 
+test("a word may be qualified with a context of its own, kept below the billing document's", () => {
+  assert.equal(renderer.PHIS_BILLING_RENDERER_TEXT_CONTEXT_MAX, 32);
+  assert.equal(renderer.phisBillingRendererTextContext(), "billing document");
+  assert.equal(renderer.phisBillingRendererTextContext(null), "billing document");
+  assert.equal(renderer.phisBillingRendererTextContext("Switzerland, Liechtenstein"), "billing document, Switzerland, Liechtenstein");
+  for (const qualifier of ["Switzerland, Liechtenstein", "Germany", "EU", "Österreich", "U.S."]) assert.equal(renderer.isPhisBillingRendererTextContext(qualifier), true, qualifier);
+  for (const qualifier of ["", " Germany", "Germany ", "Ger:many", "[extern]", "a\nb", "x".repeat(33), 7, null]) {
+    assert.equal(renderer.isPhisBillingRendererTextContext(qualifier), false, String(qualifier));
+  }
+});
+
 test("/addon re-exports /billing-renderer", () => {
   assert.equal(addonIndex.PhisBillingRendererFlag, renderer.PhisBillingRendererFlag);
   assert.equal(addonIndex.PHIS_BILLING_RENDER_MAX_BYTES, renderer.PHIS_BILLING_RENDER_MAX_BYTES);

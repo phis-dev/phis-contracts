@@ -20,8 +20,14 @@ import type { PhisBillingDocument, PhisBillingDocumentContent, PhisBillingDocume
  * manifest's `sourceLocale`), Core records them in the Site's translation store as an Add-on's words
  * (`translations:v1`, under `<addonId>: billing document`), and hands each rendering the words in the
  * document's language (`PhisBillingRenderInput.texts`) -- a translator's where one is held, else the Site's
- * translation provider's, else the words as declared. The renderer formats dates and amounts itself, with
- * `Intl` in the document's `locale`.
+ * translation provider's, else the words as declared. A word that is said differently per jurisdiction in
+ * the same language (the tax id's label: "MWST-Nr." in Switzerland, "USt-IdNr." in Germany) is declared once
+ * per jurisdiction with a context qualifier of its own (`PhisBillingRendererProbe.contexts`), so each is
+ * translated on its own. The renderer formats dates and amounts itself, with `Intl` in the document's `locale`.
+ *
+ * **The Site's look comes from its Theme.** Core hands the branding it derives from the Site's published
+ * Theme -- the primary colour as the accent, the brand logo for light backgrounds -- unless the operator set
+ * an override with the selection (`phis billing renderer set --logo-asset/--accent`).
  */
 
 /** The most bytes one rendering may answer; a larger answer is refused and asked again later. */
@@ -42,6 +48,27 @@ export const PhisBillingRendererFlag = {
 
 /** The stored context of a renderer's words is `<addonId>: ` followed by this (`translations:v1`, TRANSLATIONS.md). */
 export const PHIS_BILLING_RENDERER_TEXTS_CONTEXT = "billing document";
+/** The longest context qualifier of a word (`PhisBillingRendererProbe.contexts`), in characters. */
+export const PHIS_BILLING_RENDERER_TEXT_CONTEXT_MAX = 32;
+/**
+ * What a context qualifier is: a letter or digit, then letters, digits, spaces, `,`, `.` or `-`, ending in a
+ * letter, digit or `.` -- a name a translator reads beside the word ("Switzerland, Liechtenstein").
+ */
+const TEXT_CONTEXT_QUALIFIER = /^[\p{L}\p{N}](?:[\p{L}\p{N} ,.-]*[\p{L}\p{N}.])?$/u;
+
+/** Whether `value` is a context qualifier a probe may declare (`PhisBillingRendererProbe.contexts`). */
+export function isPhisBillingRendererTextContext(value: unknown): value is string {
+  return typeof value === "string" && value.length <= PHIS_BILLING_RENDERER_TEXT_CONTEXT_MAX && TEXT_CONTEXT_QUALIFIER.test(value);
+}
+
+/**
+ * The context, below the Add-on's name, a renderer's word is kept under in the Site's translation store:
+ * `billing document`, or `billing document, <qualifier>` for a word its probe qualifies
+ * (`PhisBillingRendererProbe.contexts`). Core stores it as `<addonId>: <context>`.
+ */
+export function phisBillingRendererTextContext(qualifier?: string | null): string {
+  return qualifier ? `${PHIS_BILLING_RENDERER_TEXTS_CONTEXT}, ${qualifier}` : PHIS_BILLING_RENDERER_TEXTS_CONTEXT;
+}
 /** The most words a renderer declares (`PhisBillingRendererProbe.texts`). */
 export const PHIS_BILLING_RENDERER_TEXTS_MAX = 200;
 /** The longest key of a renderer's word, in characters. */
@@ -75,11 +102,22 @@ export type PhisBillingRendererProbe = {
    * values"). The same word under two keys is one text to translate.
    *
    * Core records them in the Site's translation store as the words of the Add-on, under the stored context
-   * `<addonId>: billing document` (`PHIS_BILLING_RENDERER_TEXTS_CONTEXT`): Editor > Translations lists them,
-   * `phis translations export|import --site` carry them. Two different words whose first 50 characters are
-   * the same would be one key there, so Core refuses such a probe.
+   * `<addonId>: billing document` (`PHIS_BILLING_RENDERER_TEXTS_CONTEXT`), or under the context its key is
+   * qualified with (`contexts`): Editor > Translations lists them, `phis translations export|import --site`
+   * carry them. Two different words of one context whose first 50 characters are the same would be one key
+   * there, so Core refuses such a probe.
    */
   texts: Readonly<Record<string, string>>;
+  /**
+   * Optional: a context qualifier per key of `texts`, for a word that is said differently per jurisdiction
+   * (or any other circumstance) in the same language. The word under such a key is kept under
+   * `<addonId>: billing document, <qualifier>` (`phisBillingRendererTextContext`) and translated on its own,
+   * so the same English word may carry a different translation per qualifier: `taxId.ch` "VAT no." under
+   * `Switzerland, Liechtenstein` is "MWST-Nr." in German, `taxId.de` "VAT ID" under `Germany` is "USt-IdNr.".
+   * A qualifier is `isPhisBillingRendererTextContext` (at most `PHIS_BILLING_RENDERER_TEXT_CONTEXT_MAX`
+   * characters); every key it names is a key of `texts`. Keys it does not name stay in the plain context.
+   */
+  contexts?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -98,12 +136,18 @@ export type PhisBillingRenderDocument = Pick<
 };
 
 /**
- * How the Site wants its documents to look, as the operator set it with the selection. `logo`: the bytes of
- * the Media Asset named (PNG, JPEG or SVG, at most `PHIS_BILLING_RENDER_LOGO_MAX_BYTES`), read by Core;
- * `accentColor`: `#rrggbb`. Either is `null` where none is set, and the renderer prints its own default.
+ * How the Site's documents look, read by Core from the Site itself: `accentColor` is the published Theme's
+ * primary colour (for light mode where the Theme sets one per mode), `logo` the bytes of the Theme's brand
+ * logo for light backgrounds (else its only one). The operator's override with the selection (`phis billing
+ * renderer set --accent`, `--logo-asset`) wins over the Theme for either.
+ *
+ * `logo` is a raster picture a renderer draws, PNG or JPEG, at most `PHIS_BILLING_RENDER_LOGO_MAX_BYTES`:
+ * Core hands no SVG, and an SVG brand logo is handed as none, so the renderer prints the seller's name in its
+ * place. `accentColor` is `#rrggbb` in lower case. Either is `null` where neither the Theme nor the operator
+ * gives one, and the renderer prints its own default.
  */
 export type PhisBillingRenderBranding = {
-  logo: { contentType: "image/png" | "image/jpeg" | "image/svg+xml"; bytes: Uint8Array } | null;
+  logo: { contentType: "image/png" | "image/jpeg"; bytes: Uint8Array } | null;
   accentColor: string | null;
 };
 

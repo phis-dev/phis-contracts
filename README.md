@@ -344,12 +344,14 @@ The service kind `@phis/server/service/billing-renderer` (`PhisBillingRendererV1
 that prints an issued document as PDF, the same one for every issuer. `probe` states the formats, what it
 prints beyond text (`PhisBillingRendererFlag`: `SwissQrBill`, `EpcQr`, `PdfA`) and its own words by key
 (`texts`, in the manifest's `sourceLocale`, placeholders `%1`, `%2`), which Core records in the Site's
-translation store under `<addonId>: billing document`; `render` is handed the document as Core stores it
+translation store under `<addonId>: billing document` -- or under `billing document, <qualifier>` for a key
+its `contexts` qualifies, so a word said differently per jurisdiction in one language (the tax id's label,
+the tax's name) is translated per jurisdiction; `render` is handed the document as Core stores it
 (`PhisBillingRenderDocument`: kind, number, dates, issuer, content with seller, buyer, lines, taxes per
 taxability, payment instructions with the payment code, notes, a reminder's level, and the invoice a
 credit note or reminder refers to), the locale it formats in, its words in that language (`texts`,
-translated by the Site like every other text), the Site's time zone and its branding (logo bytes, accent
-colour), and answers the bytes, at most
+translated by the Site like every other text), the Site's time zone and its branding (the Theme's primary colour and its brand logo for light
+backgrounds as PNG or JPEG bytes, unless the operator overrides them), and answers the bytes, at most
 `PHIS_BILLING_RENDER_MAX_BYTES`. Stateless and without secrets; the operator selects which one a Site
 uses, and Core asks it in a retried task of its own. Also re-exported by `/addon`.
 
