@@ -83,7 +83,7 @@ export type PhisEntitlement = {
    * the new one: the old entry's `revoke` is then no deletion.
    */
   readonly replaces: PhisEntitlementReplaced | null;
-  /** Null on a product that does not count. */
+  /** Null on a product that does not count; at least 1 on one that does. */
   readonly quantity: number | null;
   /** `PhisEntitlementFlag`. */
   readonly flags: number;
@@ -178,12 +178,20 @@ export type PhisEntitlementDelivery = {
  * is not overdue, whatever its `dueDays`). It never stands without `Entitled`.
  * `quantity` is the product's own: on a counted product the sum over the valid entries on the product
  * itself -- 0 when it is held through bundles only, since a bundle is never counted -- and null on one that
- * does not count or when nobody is entitled; Core counts no use.
+ * does not count or when nobody is entitled; Core counts no use. So `Entitled` with `quantity` 0 is a
+ * normal answer: the subject holds the counted product, through a bundle (`via` names it), and no seat
+ * count comes with that. A supplier that needs one -- a licence's device places -- takes its own rule
+ * for a bundle-held product (one place, say) rather than reading 0 as none.
  */
 export type PhisEntitlementState = {
   readonly product: PhisProductId;
   /** `PhisEntitlementStateFlag`. */
   readonly flags: number;
+  /**
+   * On a counted product: the sum over the valid entries on the product itself, 0 where it is held only
+   * through bundles (a bundle is never counted, above). Null on a product that does not count, and when
+   * nobody is entitled.
+   */
   readonly quantity: number | null;
   /** Until when the answer counts, grace included (above). */
   readonly until: string | null;
@@ -247,6 +255,57 @@ export const PHIS_ENTITLEMENT_NAMED_MAX = 100;
 export const PHIS_ENTITLEMENT_LIST_MAX = 500;
 
 /**
+ * Why `entitlements:v1` refused a call (`PhisEntitlementError.code`). The vocabulary of `PhisPaymentErrorCode`
+ * and `PhisTaxErrorCode` where they mean the same:
+ *
+ * - `invalid_input`: the call is not of the contract's shape -- a product id that is none, a reference out
+ *   of bounds, a bit that is not accepted, a quantity against the product's rule, `endsAt` beside
+ *   `subscriptionId`, a delivery link that is not `{ page, label }`, a product that is neither the entry's
+ *   nor a part of its bundle -- or asks for more than a bound (100 products, 100 subjects, 100 names, a
+ *   listing of more than `PHIS_ENTITLEMENT_LIST_MAX` entries: ask for less).
+ * - `not_found`: what the call names is not on this Site -- the product of a `grant` (or of an `update`
+ *   with a quantity), the subject of a `grant`, the subscription of a `grant` (another Add-on's answers
+ *   alike), the entry `replaces` names, the Site Page of a delivery link, the product a declaring Add-on
+ *   reports on and would claim. An entry of this source that is not there is no refusal: `update` and
+ *   `revoke` answer null.
+ * - `forbidden`: the caller may not -- an unverified hook (every method), a source the operator did not
+ *   allow for the product (`grant`, `update`), staff calls without the Site access they need
+ *   (`subjectForUser`, `redeliver`), a delivery report by an Add-on that neither supplies the product nor
+ *   declares that it delivers (`PhisAddonEntitlementsDescriptor.delivers`).
+ * - `invalid_state`: the call is right but what it names is not in a state for it -- a `grant` on a
+ *   product that is not `active`, an `endsAt` on an entry that stays bound to its subscription, a
+ *   `redeliver` by an Add-on without a handler for `entitlement.changed`.
+ * - `conflict`: something changed under the call -- the product changed whether it counts while the entry
+ *   was written. Asking again is right.
+ * - `delivery_claimed`: `reportDelivery` on a product another Add-on delivers (`PhisProduct.deliverer`):
+ *   the claim is that Add-on's until staff release it. Not an error of this Add-on's -- it leaves the
+ *   product to its deliverer.
+ *
+ * May grow in a minor release; an unknown code is a refusal like any other.
+ */
+export type PhisEntitlementErrorCode =
+  | "invalid_input"
+  | "not_found"
+  | "forbidden"
+  | "invalid_state"
+  | "conflict"
+  | "delivery_claimed";
+
+/**
+ * What every refusal of `entitlements:v1` throws: an `Error` whose `name` is `"PhisEntitlementError"` and
+ * whose `code` says why, machine-readable; the message is for a log and may change. Core's class is not
+ * the Add-on's to import -- read it with `isPhisEntitlementError`, never with `instanceof` or the message.
+ * A fault that is not a refusal (the database is gone) throws whatever it is.
+ */
+export type PhisEntitlementError = Error & { readonly name: "PhisEntitlementError"; readonly code: PhisEntitlementErrorCode };
+
+/** Whether `error` is a refusal of `entitlements:v1` (`PhisEntitlementError`), by its `name` and `code`. */
+export function isPhisEntitlementError(error: unknown): error is PhisEntitlementError {
+  return error instanceof Error && error.name === "PhisEntitlementError"
+    && typeof (error as { code?: unknown }).code === "string";
+}
+
+/**
  * `entitlements:v1`.
  *
  * Reading is open to every Add-on that requires the capability. Writing is for a source the Site's
@@ -259,6 +318,9 @@ export const PHIS_ENTITLEMENT_LIST_MAX = 500;
  * back whatever became of its product.
  *
  * A subject may be left out where somebody is acting: it is then theirs.
+ *
+ * Every refusal throws a `PhisEntitlementError` with a `code` (`PhisEntitlementErrorCode`, which lists the
+ * cases); the methods below name theirs. An unverified hook is refused `forbidden` by every method.
  */
 export type PhisEntitlementsCapabilityV1 = {
   /** The acting user's subject, issued on first asking; null when nobody is acting. */
@@ -266,7 +328,8 @@ export type PhisEntitlementsCapabilityV1 = {
   check(input: { product: PhisProductId; subject?: PhisEntitlementSubject }): Promise<PhisEntitlementState>;
   /**
    * `check` for several products at once, in one read: one answer per product asked for, in the order
-   * asked, duplicates answered once each where they stand. At most 100 products; more are refused. What
+   * asked, duplicates answered once each where they stand. At most 100 products; more are refused
+   * (`invalid_input`, as an id that is none). What
    * a licence for a bundle of twenty parts needs on every refresh, without twenty round trips.
    */
   checkMany(input: { products: readonly PhisProductId[]; subject?: PhisEntitlementSubject }): Promise<readonly PhisEntitlementState[]>;
@@ -274,7 +337,7 @@ export type PhisEntitlementsCapabilityV1 = {
    * The subject of another person of this Site, issued on first asking -- for staff acting on a
    * person's behalf, a licence granted by hand being the case that asked for it. Allowed only while the
    * acting user holds the Site access `accounting` or `support` (an Admin, an Accountant, a Supporter or
-   * a Maintainer); refused otherwise, and refused with no acting user. Null for a user who is not a
+   * a Maintainer); refused otherwise, and refused with no acting user (`forbidden`). Null for a user who is not a
    * member of this Site. The Add-on keeps the subject and never the user id, which it holds only for
    * this call.
    */
@@ -285,7 +348,8 @@ export type PhisEntitlementsCapabilityV1 = {
    * to no other Add-on. For an Add-on that starts acting on a product only later, such as a licence rule
    * added after purchases were made: its own handler then catches up on what it missed, and nobody has to
    * ask for it. Needs an acting user holding the Site access `accounting` (Admin, Accountant, Maintainer)
-   * and a handler for `entitlement.changed` in the manifest; refused otherwise. Answers how many subjects
+   * and a handler for `entitlement.changed` in the manifest; refused otherwise (`forbidden` without the
+   * access, `invalid_state` without the handler). Answers how many subjects
    * were queued; a second call while the first is still being delivered queues nothing new.
    */
   redeliver(input: { product: PhisProductId }): Promise<{ queued: number }>;
@@ -296,7 +360,7 @@ export type PhisEntitlementsCapabilityV1 = {
    * more are refused, none answers no entries, and a subject that is nobody on this Site has none. The
    * same reading rule as for one subject, and the same answer: entries in id order, each naming its
    * subject. A read that would answer more than `PHIS_ENTITLEMENT_LIST_MAX` (500) entries is refused, never
-   * cut short: ask for fewer subjects, or for one product.
+   * cut short: ask for fewer subjects, or for one product. Refusals: `invalid_input`.
    */
   list(input: {
     subject?: PhisEntitlementSubject;
@@ -311,12 +375,17 @@ export type PhisEntitlementsCapabilityV1 = {
    * source, reference and product (of every source, as for `list`), or null where there is none or it is
    * not `subject`'s (else the acting user's) -- another person's entry is not found, never refused. At most
    * `PHIS_ENTITLEMENT_NAMED_MAX` (100) names, more are refused; none answers none. The same reading rule as
-   * `list`.
+   * `list`. Refusals: `invalid_input`.
    */
   listNamed(input: { entries: readonly PhisEntitlementEntryName[] }): Promise<readonly (PhisEntitlement | null)[]>;
   /**
    * This source's statement. Idempotent on `(product, reference)`: a second grant answers the entry the
    * first one wrote and changes nothing, which is what lets a payment handler be delivered twice.
+   *
+   * Refusals: `invalid_input` (shape, quantity rule, `endsAt` with `subscriptionId`, `replaces` naming the
+   * entry itself), `not_found` (the product, the subject, the subscription, the entry `replaces` names),
+   * `forbidden` (a source the operator did not allow), `invalid_state` (the product is not `active`),
+   * `conflict` (the product changed whether it counts meanwhile; ask again).
    */
   grant(input: {
     subject: PhisEntitlementSubject;
@@ -343,6 +412,10 @@ export type PhisEntitlementsCapabilityV1 = {
   /**
    * Changes this source's own entry: a renewed period, a suspended one, one that stops following its
    * subscription. Null where it has none by that name.
+   *
+   * Refusals: `invalid_input` (shape, quantity rule, a `subscriptionId` other than null), `not_found` (a
+   * quantity for a product the Site no longer has), `forbidden` (a source the operator did not allow),
+   * `invalid_state` (an `endsAt` on an entry that stays bound to its subscription).
    */
   update(input: {
     product: PhisProductId;
@@ -362,7 +435,10 @@ export type PhisEntitlementsCapabilityV1 = {
      */
     subscriptionId?: null;
   }): Promise<PhisEntitlement | null>;
-  /** Takes this source's own entry back for good. Null where it has none by that name. */
+  /**
+   * Takes this source's own entry back for good. Null where it has none by that name -- also for a product
+   * id that is none. Refused (`invalid_input`) only for a reference out of bounds.
+   */
   revoke(input: { product: PhisProductId; reference: string }): Promise<PhisEntitlement | null>;
   /**
    * The report on how far one entry is delivered: `pending`, `delivered` or `failed`, with a link where the
@@ -374,7 +450,7 @@ export type PhisEntitlementsCapabilityV1 = {
    * - A deliverer is an Add-on whose manifest declares that it delivers (`PhisAddonManifestV1.entitlements`,
    *   `delivers`), which the operator sees at install as any other right. The first such Add-on that reports
    *   for a product claims it, Core records it per product (`PhisProduct.deliverer`), and from then on a
-   *   report on that product by any other Add-on -- the supplier included -- is refused (`forbidden`). Staff
+   *   report on that product by any other Add-on -- the supplier included -- is refused (`delivery_claimed`). Staff
    *   see the deliverer under Accounting > Products and may release the claim; then the next declaring
    *   Add-on that reports claims it. Two deliverers for one offer are a bundle with two parts.
    * - While nobody has claimed a product, its supplier reports -- the Add-on whose id is the product id's
@@ -391,6 +467,11 @@ export type PhisEntitlementsCapabilityV1 = {
    * entry's subject and the entry's own product (the bundle, for a part), so the seller that wrote the entry
    * learns of it; a report that changes nothing emits nothing. Answers the entry as it now stands, or null
    * where there is none by that id.
+   *
+   * Refusals: `delivery_claimed` (another Add-on delivers the product), `forbidden` (neither the supplier
+   * nor declaring `delivers`), `not_found` (a declaring Add-on reports on a product the Site does not have,
+   * so there is nothing to claim; a link to a Site Page the Site does not have), `invalid_input` (shape, a
+   * product that is neither the entry's nor a part of its bundle, a link that is not `{ page, label }`).
    */
   reportDelivery(input: {
     /** `PhisEntitlement.id`. */

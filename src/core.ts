@@ -74,8 +74,8 @@ export const PHIS_CORE_CAPABILITIES = {
   /** The Site's CDN catalogue, read-only: every file offered under the Site's name, with its public address. */
   cdn: "@phis/server/cdn:v1",
   /**
-   * Putting a file into the Site's CDN catalogue from an address Core fetches itself, or recording it as a
-   * link (`cdn.ts`, `PhisCdnPublishCapabilityV1`). Separate from `cdn`, so being able to read the catalogue
+   * Putting a file into the Site's CDN catalogue from an address Core fetches itself, recording it as a
+   * link, or storing small bytes the Add-on generated (`cdn.ts`, `PhisCdnPublishCapabilityV1`). Separate from `cdn`, so being able to read the catalogue
    * is not being able to publish under the Site's name. Delivered from `@phis/server` 0.8.1 on.
    */
   cdnPublish: "@phis/server/cdn-publish:v1",

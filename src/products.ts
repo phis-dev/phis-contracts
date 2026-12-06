@@ -389,6 +389,39 @@ export type PhisProductListInput = {
 };
 
 /**
+ * Why `products:v1` refused a call (`PhisProductError.code`), in the vocabulary of `PhisEntitlementErrorCode`:
+ *
+ * - `invalid_input`: the call is not of the contract's shape -- an id or key that is none, a draft field
+ *   out of bounds, a picture, icon or gallery Asset a visitor would not be served, a link to no Page of
+ *   the Site, parts that would contain the product itself, attributes that are not a JSON object or pass
+ *   the bound of one Add-on's attributes, a cursor this directory did not hand out.
+ * - `not_found`: a part (`parts`) that is no product of this Site. A product of this supplier that is not
+ *   there is no refusal: `setState` and `annotate` answer null, `remove` false.
+ * - `forbidden`: an unverified hook writing (`register`, `setState`, `remove`, `annotate`), and `locked` asked
+ *   of `setState` -- locking is the operator's.
+ * - `invalid_state`: the product is not in a state for the call -- `setState` on a locked product, `active`
+ *   on a publisher's product that is not released, a `register` that changes the publisher, or whether a
+ *   product named by an entitlement counts.
+ * - `conflict`: something changed under the call; read again and ask again.
+ *
+ * May grow in a minor release; an unknown code is a refusal like any other.
+ */
+export type PhisProductErrorCode = "invalid_input" | "not_found" | "forbidden" | "invalid_state" | "conflict";
+
+/**
+ * What every refusal of `products:v1` throws: an `Error` whose `name` is `"PhisProductError"` and whose
+ * `code` says why; the message is for a log and may change. Read it with `isPhisProductError`, never with
+ * `instanceof` or the message. A fault that is not a refusal throws whatever it is.
+ */
+export type PhisProductError = Error & { readonly name: "PhisProductError"; readonly code: PhisProductErrorCode };
+
+/** Whether `error` is a refusal of `products:v1` (`PhisProductError`), by its `name` and `code`. */
+export function isPhisProductError(error: unknown): error is PhisProductError {
+  return error instanceof Error && error.name === "PhisProductError"
+    && typeof (error as { code?: unknown }).code === "string";
+}
+
+/**
  * `products:v1`.
  *
  * Reading is open to every Add-on that requires the capability. A supplier writes its own products and
@@ -401,6 +434,8 @@ export type PhisProductListInput = {
  * `states` asks for, and `pendingTerms` is null there. It writes nothing. A catalogue is public; what is
  * not yet or no longer in it is not. Attributes are therefore public as well, and an Add-on puts nothing
  * there that is not.
+ *
+ * Every refusal throws a `PhisProductError` with a `code` (`PhisProductErrorCode`, which lists the cases).
  */
 export type PhisProductsCapabilityV1 = {
   list(input?: PhisProductListInput): Promise<{ products: readonly PhisProduct[]; nextCursor: string | null }>;

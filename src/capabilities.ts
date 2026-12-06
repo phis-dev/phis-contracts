@@ -146,8 +146,8 @@ export type PhisAddonCapabilities = {
   /** Reading the Site's CDN catalogue: every file offered under the Site's name, copied or linked. */
   cdn?: PhisCdnCapabilityV1;
   /**
-   * Putting a file into the Site's CDN catalogue from an address Core fetches itself, or as a link, with
-   * this Add-on as the file's origin. Present only where the manifest requires
+   * Putting a file into the Site's CDN catalogue from an address Core fetches itself, as a link, or from
+   * small bytes it generated (`put`), with this Add-on as the file's origin. Present only where the manifest requires
    * `@phis/server/cdn-publish:v1` and Core delivers it (`@phis/server` 0.8.1 on); never in an unverified
    * hook, which publishes nothing under the Site's name.
    */

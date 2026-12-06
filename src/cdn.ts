@@ -10,8 +10,10 @@
  * What an Add-on reads is that catalogue, through `cdn:v1`: it can list, link and count. What it may put
  * into it is bounded by Core and not by the Add-on: `cdn-publish:v1` hands Core an address, a size and a
  * SHA-256, and Core fetches the bytes itself, from hosts the operator allowed, under a name no other
- * origin holds, and of a type the CDN serves (`PhisCdnPublishCapabilityV1`). An Add-on never streams
- * bytes onto the public host, because a package that could would be a package that could plant them.
+ * origin holds, and of a type the CDN serves (`PhisCdnPublishCapabilityV1`). An Add-on never streams a
+ * release onto the public host, because a package that could would be a package that could plant one. The
+ * one exception is small and generated: `put` takes bytes the Add-on made itself -- a signed manifest, a
+ * snapshot of a feed -- up to `PHIS_CDN_PUT_MAX_BYTES`, under the same names, types and keys.
  *
  * A file's key is `<name>/<version>/<file>` and is its whole identity. A key is never written twice,
  * so a URL that delivered a file once delivers the same bytes for as long as it delivers anything.
@@ -319,8 +321,72 @@ export type PhisCdnLinkResultV1 =
   | { ok: true; file: PhisCdnFileV1; flags: number }
   | { ok: false; refusal: PhisCdnLinkRefusalV1; message: string };
 
+/** The most bytes one `put` takes, whatever the Site's Media settings allow: 16 MiB. */
+export const PHIS_CDN_PUT_MAX_BYTES = 16 * 1024 * 1024;
+
 /**
- * `@phis/server/cdn-publish:v1`: putting a file into the Site's CDN catalogue from an address.
+ * Bytes an Add-on made itself and asks Core to publish (`PhisCdnPublishCapabilityV1.put`): an immutable,
+ * versioned copy of a signed model manifest, a snapshot of an appcast. For generated files, not for
+ * releases: a model or a package is imported from where its build put it.
+ *
+ * The key rules, the content types and the name rule are those of an import (`PhisCdnImportRequestV1`,
+ * `PhisCdnImportRefusalV1`). Core computes the SHA-256 and the size; the Add-on states neither.
+ *
+ * A request that is not of this shape -- a segment or `contentType` that is not a string, a `body` that is
+ * neither a `Uint8Array` nor a string or that is empty, bits `PhisCdnFileOs`, `PhisCdnFileArch` or
+ * `PhisCdnFileFlag` do not accept -- is a fault of the caller and throws.
+ */
+export type PhisCdnPutRequestV1 = {
+  /** Checked against `PHIS_CDN_KEY_SEGMENT_PATTERN`; `api` is reserved and refused as `invalid-key`. */
+  name: string;
+  /** Checked against `PHIS_CDN_KEY_VERSION_PATTERN`. */
+  version: string;
+  /** Checked against `PHIS_CDN_KEY_SEGMENT_PATTERN`. */
+  fileName: string;
+  /** Absent: the type the file name's extension stands for. Refused as for an import (`content-type-refused`). */
+  contentType?: string;
+  /** The file's bytes; a string is taken as its UTF-8. At least one byte. */
+  body: Uint8Array | string;
+  /** `PhisCdnFileOs` bits. Absent: 0, not stated. */
+  os?: number;
+  /** `PhisCdnFileArch` bits. Absent: 0, not stated. */
+  arch?: number;
+  /**
+   * `PhisCdnFileFlag` bits. Absent: 0. Core sets none today, so any bit throws until the tier of private
+   * files exists; `Private` will then be asked for here.
+   */
+  flags?: number;
+};
+
+/**
+ * Why Core did not publish the bytes of a `put`: those of an import that apply where nothing is fetched.
+ *
+ * `too-large`: more than `PHIS_CDN_PUT_MAX_BYTES`, or more than one object the Site's Media settings allow
+ * (`max_object_bytes`), whichever is less. `quota-exceeded`: the bytes count in the Site Space as an
+ * import's do. `key-taken`: the key holds other bytes (another SHA-256), or was published and withdrawn --
+ * a key is written once, so a new snapshot is a new version.
+ */
+export type PhisCdnPutRefusalV1 = Extract<
+  PhisCdnImportRefusalV1,
+  | "not-configured"
+  | "invalid-key"
+  | "name-not-yours"
+  | "key-taken"
+  | "busy"
+  | "content-type-refused"
+  | "too-large"
+  | "quota-exceeded"
+  | "storage-failed"
+>;
+
+/** What a `put` answers. `flags`: `PhisCdnPublishResultFlags`, 0 for a file published by this call. */
+export type PhisCdnPutResultV1 =
+  | { ok: true; file: PhisCdnFileV1; flags: number }
+  | { ok: false; refusal: PhisCdnPutRefusalV1; message: string };
+
+/**
+ * `@phis/server/cdn-publish:v1`: putting a file into the Site's CDN catalogue -- from an address, as a
+ * link, or from bytes the Add-on generated (`put`).
  *
  * Bound to the Site and to the calling Add-on, which becomes the file's origin. A job, a route or a
  * command gets it; an unverified hook does not. There is no withdraw and no delete: a file an Add-on
@@ -341,6 +407,15 @@ export type PhisCdnPublishCapabilityV1 = {
    * the link to that address.
    */
   link(request: PhisCdnLinkRequestV1): Promise<PhisCdnLinkResultV1>;
+  /**
+   * Stores `body` under `<name>/<version>/<file>` (`storage: "cdn"`) and records it, before it resolves.
+   * Core hashes the bytes and counts them in the Site Space, as an import's.
+   *
+   * Idempotent: the same key with the same bytes (the same SHA-256) answers `ok` with
+   * `PhisCdnPublishResultFlags.Already` and stores nothing; other bytes are `key-taken`. A key is never
+   * written twice, so what changes -- the next manifest, today's appcast -- goes under a new version.
+   */
+  put(request: PhisCdnPutRequestV1): Promise<PhisCdnPutResultV1>;
 };
 
 /**
@@ -352,7 +427,7 @@ export const PhisCdnFileOrigin = {
   Cli: 1,
   /** A Maintainer's upload on the Site's CDN page. */
   Upload: 2,
-  /** An Add-on's import or link through `cdn-publish:v1`. */
+  /** An Add-on's import, link or put through `cdn-publish:v1`. */
   Addon: 3,
 } as const;
 
@@ -374,11 +449,11 @@ export type PhisCdnAdminFileV1 = PhisCdnFileV1 & {
   state: PhisCdnAdminFileState;
   origin: {
     kind: PhisCdnFileOriginKind;
-    /** The Add-on that imported or linked it; null otherwise. */
+    /** The Add-on that imported, linked or put it; null otherwise. */
     addonId: string | null;
     /** The person who uploaded it; null otherwise, and where the account is gone. */
     actorUserId: number | null;
-    /** The address an Add-on's file was fetched from or links to; null otherwise. */
+    /** The address an Add-on's file was fetched from or links to; null otherwise, and for a put. */
     sourceUrl: string | null;
   };
 };

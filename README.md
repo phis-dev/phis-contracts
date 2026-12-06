@@ -132,7 +132,9 @@ What it covers:
   `PhisCdnFileFlag.Private` is reserved, set on nothing yet, and a public listing skips it.
   `cdn-publish:v1` (`PhisCdnPublishCapabilityV1`, a grant of its own) puts a file in: `import` hands Core
   an https address, a size and a SHA-256, and Core fetches, checks and uploads the bytes itself; `link`
-  records the same fields without bytes moving. Both are idempotent per key and SHA-256 and answer a
+  records the same fields without bytes moving; `put` stores bytes the Add-on generated itself (a signed
+  manifest, a feed snapshot; at most `PHIS_CDN_PUT_MAX_BYTES`, 16 MiB, and the Site's largest object), Core
+  computing the SHA-256. All three are idempotent per key and SHA-256 and answer a
   refusal rather than throwing for what the caller could not know (`PhisCdnImportRefusalV1`, among them
   `name-not-yours`, `key-taken`, `host-not-allowed`, `too-large` past the Site's largest object and
   `quota-exceeded` past its Space's quota). A key is `<name>/<version>/<file>`: name and file name hold
@@ -217,6 +219,12 @@ What it covers:
   claims it (`PhisProduct.deliverer`), staff release a claim -- else by its supplier. `grant` takes
   `replaces` (`PhisEntitlement.replaces`), so a supplier reads a switch as one move;
   `PhisEntitlementStateFlag.InGrace` stands while an answer counts only by a subscription's grace.
+  A refusal throws a `PhisEntitlementError` (`name` and a machine-readable `code`,
+  `PhisEntitlementErrorCode`: `invalid_input`, `not_found`, `forbidden`, `invalid_state`, `conflict`, and
+  `delivery_claimed` where another Add-on delivers the product); read it with `isPhisEntitlementError`.
+  `products:v1` throws `PhisProductError` alike (`PhisProductErrorCode`, `isPhisProductError`).
+  `PhisEntitlementState.quantity` is 0 on a counted product held only through a bundle (a bundle is never
+  counted).
 - **Notifications** -- a recipient is a member (`user`), a person by entitlement subject (`subject`), or a
   `contact` who gave the Add-on their address.
 - **Observing payments** -- an Add-on whose manifest asks (`payments: { observe: { reason } }`,

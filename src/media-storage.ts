@@ -388,9 +388,9 @@ export const PhisMediaStorageProbeFlag = {
   Writable: 1 << 0,
   /**
    * A time-limited download address for the probe object (`createDownloadUrl`) was made and fetched back
-   * without credentials, with the asked content disposition. Declared only by a Provider that implements
-   * `createDownloadUrl`, which Core requires of it. Without it Core never asks the Profile for one, and
-   * `signedDownloadUrl` answers `null` there.
+   * without credentials, with the asked content disposition. Declared only where the adapter has
+   * `createDownloadUrl`: Core refuses a probe that declares it without the method. Without the bit Core never
+   * asks the Profile for one, and `signedDownloadUrl` answers `null` there.
    */
   PresignedGet: 1 << 1,
 } as const;
@@ -537,14 +537,15 @@ export interface PhisMediaStorageAdapter {
   /**
    * A time-limited address the storage serves one object from directly: the counterpart of a
    * `presigned-put` plan for reading (S3: a SigV4 query-signed `GET`). It names the response's content type
-   * and disposition, so the storage answers with those whatever the object's metadata says. Core asks only
-   * a Profile whose probe set `PresignedGet`, and only for an object it knows to exist.
+   * and disposition, so the storage answers with those whatever the object's metadata says.
    *
-   * Present exactly when the Provider's probe declares `PresignedGet`: Core refuses a Provider at probe that
-   * declares the bit without the method, and never calls it on a Profile without the bit, where
-   * `signedDownloadUrl` answers `null` and the caller streams the object through its own route. A Provider
-   * that cannot presign -- the Local one, whose files only Core serves -- declares neither. `null` from a
-   * declaring Provider means the object is not there.
+   * Present wherever the probe may declare `PresignedGet` -- a class-based adapter (S3) has it on every
+   * Profile and declares the bit per Profile, by what that endpoint did in the probe. Core calls it only
+   * for a Profile whose probe declared the bit, and only for objects it knows exist: the adapter makes no
+   * existence check. Core refuses a probe that declares the bit while the method is absent; on a Profile
+   * without the bit `signedDownloadUrl` answers `null` and the caller streams the object through its own
+   * route. A Provider that cannot presign -- the Local one, whose files only Core serves -- has neither.
+   * `null` from the method is a Provider that could not sign this time; Core then answers `null` as well.
    */
   createDownloadUrl?(input: {
     storageKey: string;
