@@ -847,7 +847,10 @@ export type PhisPaymentSubscriptionChangeQuote = {
   /**
    * Under `stated`: the tax Core calculated on `due` as the change would be made, by the subscription's tax
    * profile; under `net` the customer pays `due` plus this, under `final` it is contained in `due`. Zero for
-   * `period-end`. `null` under `none` and `merchant-of-record`, where no tax is stated.
+   * `period-end`. `null` under `none` and `merchant-of-record`, where no tax is stated -- and under `stated`
+   * where the subscription's tax profile is a tax service's: `previewSubscriptionChange` asks no (possibly
+   * billed) service, and the tax is calculated when the change is made (as a Shop shows tax from its Review
+   * step under a service); under own rates the preview answers it.
    */
   tax: PhisPaymentMoney | null;
   /** That tax per jurisdiction and rate, as a payment's additions (`Inclusive` under `final`); `null` exactly where `tax` is. */
