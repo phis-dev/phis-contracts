@@ -83,7 +83,6 @@ export type PhisBillingParty = {
 /**
  * Who issued a document in law: the merchant, or the Provider as Merchant of Record ("Sold through Link, LLC").
  * `kind` may grow in a minor release; a consumer treats a kind it does not know as unsupported and does not fail.
- * A `reference` or `idempotencyKey` taken from an external system is the bridge's business: derived, stable, never reused.
  */
 export type PhisBillingDocumentIssuer = {
   kind: "merchant" | "provider";
