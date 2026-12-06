@@ -412,8 +412,8 @@ export type PhisBillingDocumentIssueInput = {
   /**
    * `follows`: the issuer attaches the PDF next, once the number is known. `render`: Core has the PDF rendered
    * by the Site's billing renderer (`PhisBillingDocument.rendering`) -- refused (`invalid_state`) where the
-   * Site has none selected, or where its recorded probe does not print the document's `content.locale` or
-   * its payment code's scheme (`PhisBillingRendererProbe`); the issuer may still attach its own file while
+   * Site has none selected, or where its recorded probe does not print the document's payment code's scheme
+   * (`PhisBillingRendererProbe`; every locale is printed, in the Site's translation); the issuer may still attach its own file while
    * it is `pending`, and Core then renders nothing. `none`: no file; only for `receipt` and `confirmation`.
    */
   file: "follows" | "render" | "none";

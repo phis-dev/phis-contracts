@@ -14,6 +14,14 @@ import type { PhisBillingDocument, PhisBillingDocumentContent, PhisBillingDocume
  * answers, and stores the file as it stores an attached one. The renderer is handed the document as Core
  * stores it -- never more -- and answers bytes; it reads nothing of the Site, holds no secret and keeps no
  * state, so asking it again for the same document is harmless and Core keeps one answer only.
+ *
+ * **Its words are the Site's to translate.** A renderer prints in every language, not in a list of its own:
+ * it declares its words once, in its own language (`PhisBillingRendererProbe.texts`, written in the
+ * manifest's `sourceLocale`), Core records them in the Site's translation store as an Add-on's words
+ * (`translations:v1`, under `<addonId>: billing document`), and hands each rendering the words in the
+ * document's language (`PhisBillingRenderInput.texts`) -- a translator's where one is held, else the Site's
+ * translation provider's, else the words as declared. The renderer formats dates and amounts itself, with
+ * `Intl` in the document's `locale`.
  */
 
 /** The most bytes one rendering may answer; a larger answer is refused and asked again later. */
@@ -32,21 +40,46 @@ export const PhisBillingRendererFlag = {
   PdfA: 1 << 2,
 } as const;
 
+/** The stored context of a renderer's words is `<addonId>: ` followed by this (`translations:v1`, TRANSLATIONS.md). */
+export const PHIS_BILLING_RENDERER_TEXTS_CONTEXT = "billing document";
+/** The most words a renderer declares (`PhisBillingRendererProbe.texts`). */
+export const PHIS_BILLING_RENDERER_TEXTS_MAX = 200;
+/** The longest key of a renderer's word, in characters. */
+export const PHIS_BILLING_RENDERER_TEXT_KEY_MAX = 64;
+/** The longest word a renderer declares, in characters: a legal note's sentence, never a page. */
+export const PHIS_BILLING_RENDERER_TEXT_MAX = 1000;
+
 /**
- * What a renderer can do, asked when the operator selects it (`phis billing renderer set`, `probe`) and
- * recorded with the selection.
+ * What a renderer can do and the words it prints, asked when the operator selects it (`phis billing
+ * renderer set`, `probe`) and recorded with the selection, and asked again before every rendering, so the
+ * words Core hands over are always those of the renderer that prints.
  *
- * Core issues with `file: "render"` only what the recorded probe covers: the document's `content.locale`
- * listed exactly or by its language (`de` covers `de-CH`), and a printed payment code only where its bit is
- * set. What it does not cover is refused at `issue`, before a number is taken.
+ * Core issues with `file: "render"` only what the recorded probe covers: a printed payment code only where
+ * its bit is set. Every language is covered: the words are translated by the Site (`texts`).
  */
 export type PhisBillingRendererProbe = {
   /** The formats it answers; Core asks for `application/pdf` and refuses a renderer that does not list it. */
   formats: readonly "application/pdf"[];
-  /** The locales (BCP 47) it prints its own words in; absent: every locale. */
-  locales?: readonly string[];
   /** `PhisBillingRendererFlag`. */
   flags: number;
+  /**
+   * The renderer's own words -- headings, column titles, legal notes, the payment sentence -- by key, written
+   * in the language of its manifest's `sourceLocale` (required for an Add-on providing a renderer).
+   *
+   * A key is the renderer's own name for the word (`title.invoice`, `taxabilityNote.reverse-charge`): a
+   * letter, then letters, digits, `.` or `-`, at most `PHIS_BILLING_RENDERER_TEXT_KEY_MAX` characters; at most
+   * `PHIS_BILLING_RENDERER_TEXTS_MAX` keys. A word is a non-empty text without surrounding spaces or line
+   * breaks, at most `PHIS_BILLING_RENDERER_TEXT_MAX` characters, never a value of a document: what changes per
+   * document goes in as a positional placeholder `%1`, `%2`, ... (`Please pay %1 by %2.`), filled by the
+   * renderer after translation, as every translatable text of the Site is (TRANSLATIONS.md, "Dynamic
+   * values"). The same word under two keys is one text to translate.
+   *
+   * Core records them in the Site's translation store as the words of the Add-on, under the stored context
+   * `<addonId>: billing document` (`PHIS_BILLING_RENDERER_TEXTS_CONTEXT`): Editor > Translations lists them,
+   * `phis translations export|import --site` carry them. Two different words whose first 50 characters are
+   * the same would be one key there, so Core refuses such a probe.
+   */
+  texts: Readonly<Record<string, string>>;
 };
 
 /**
@@ -77,8 +110,20 @@ export type PhisBillingRenderBranding = {
 /** What Core asks a renderer to print. */
 export type PhisBillingRenderInput = {
   document: PhisBillingRenderDocument;
-  /** The document's `content.locale`: the language of the renderer's own words (headings, legal notes). */
+  /** The document's `content.locale` (BCP 47), which dates, amounts and numbers are formatted in (`Intl`). */
   locale: string;
+  /**
+   * The renderer's words (`PhisBillingRendererProbe.texts` of the probe Core asked just before) in the
+   * document's language, every key the probe declared and no other, placeholders as declared.
+   *
+   * Core reads them from the Site's translation store for the document's locale where the Site keeps that
+   * locale, else for the Site's locale of the same language (`de-CH` reads `de` on a Site that offers `de`),
+   * else for the document's locale itself: a translator's text where one is held, else the Site's translation
+   * provider's, asked for what is missing and kept, else the word as declared -- and the words as declared
+   * where the document is in the renderer's own language. Nobody is waited for: a word nobody translated yet
+   * is printed as declared. The renderer prints them as handed and fills the placeholders.
+   */
+  texts: Readonly<Record<string, string>>;
   /** The Site's IANA time zone, which every date on the document is printed in. */
   timeZone: string;
   branding: PhisBillingRenderBranding;

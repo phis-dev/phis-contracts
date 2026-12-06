@@ -23,7 +23,15 @@ test("what a renderer prints beyond text is a bit each", () => {
   assert.deepEqual(renderer.PhisBillingRendererFlag, { SwissQrBill: 1, EpcQr: 2, PdfA: 4 });
 });
 
+test("a renderer declares at most 200 words, keys of 64 and words of 1000 characters, recorded as a billing document's", () => {
+  assert.equal(renderer.PHIS_BILLING_RENDERER_TEXTS_MAX, 200);
+  assert.equal(renderer.PHIS_BILLING_RENDERER_TEXT_KEY_MAX, 64);
+  assert.equal(renderer.PHIS_BILLING_RENDERER_TEXT_MAX, 1000);
+  assert.equal(renderer.PHIS_BILLING_RENDERER_TEXTS_CONTEXT, "billing document");
+});
+
 test("/addon re-exports /billing-renderer", () => {
   assert.equal(addonIndex.PhisBillingRendererFlag, renderer.PhisBillingRendererFlag);
   assert.equal(addonIndex.PHIS_BILLING_RENDER_MAX_BYTES, renderer.PHIS_BILLING_RENDER_MAX_BYTES);
+  assert.equal(addonIndex.PHIS_BILLING_RENDERER_TEXTS_CONTEXT, renderer.PHIS_BILLING_RENDERER_TEXTS_CONTEXT);
 });

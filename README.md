@@ -341,12 +341,15 @@ documented by a full invoice; there is no simplified invoice. An issuer attaches
 ## `/billing-renderer`
 
 The service kind `@phis/server/service/billing-renderer` (`PhisBillingRendererV1`): a replaceable Add-on
-that prints an issued document as PDF, the same one for every issuer. `probe` states the formats, the
-locales and what it prints beyond text (`PhisBillingRendererFlag`: `SwissQrBill`, `EpcQr`, `PdfA`);
-`render` is handed the document as Core stores it (`PhisBillingRenderDocument`: kind, number, dates,
-issuer, content with seller, buyer, lines, taxes per taxability, payment instructions with the payment
-code, notes, a reminder's level, and the invoice a credit note or reminder refers to), the locale, the
-Site's time zone and its branding (logo bytes, accent colour), and answers the bytes, at most
+that prints an issued document as PDF, the same one for every issuer. `probe` states the formats, what it
+prints beyond text (`PhisBillingRendererFlag`: `SwissQrBill`, `EpcQr`, `PdfA`) and its own words by key
+(`texts`, in the manifest's `sourceLocale`, placeholders `%1`, `%2`), which Core records in the Site's
+translation store under `<addonId>: billing document`; `render` is handed the document as Core stores it
+(`PhisBillingRenderDocument`: kind, number, dates, issuer, content with seller, buyer, lines, taxes per
+taxability, payment instructions with the payment code, notes, a reminder's level, and the invoice a
+credit note or reminder refers to), the locale it formats in, its words in that language (`texts`,
+translated by the Site like every other text), the Site's time zone and its branding (logo bytes, accent
+colour), and answers the bytes, at most
 `PHIS_BILLING_RENDER_MAX_BYTES`. Stateless and without secrets; the operator selects which one a Site
 uses, and Core asks it in a retried task of its own. Also re-exported by `/addon`.
 

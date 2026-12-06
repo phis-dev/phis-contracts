@@ -511,12 +511,14 @@ export type PhisAddonManifestV1 = {
   products?: PhisAddonProductDescriptor[];
   /**
    * The language the texts this Add-on ships are written in, a locale key Core knows (`en`, `fr`, `pt-BR`):
-   * the titles, summaries and descriptions of `products`, and what it records through `translations:v1`
-   * without naming a language (`@phis/contracts/products`, the source-language rule). An Add-on reads it
-   * from its package's `phis.sourceLocale`, the language its Module half is written in.
+   * the titles, summaries and descriptions of `products`, what it records through `translations:v1`
+   * without naming a language (`@phis/contracts/products`, the source-language rule), and a billing
+   * renderer's words (`PhisBillingRendererProbe.texts`). An Add-on reads it from its package's
+   * `phis.sourceLocale`, the language its Module half is written in; one without a Module half states it here.
    *
-   * Required where the manifest declares `products` or requires `translations:v1`, refused there when
-   * absent or not a locale Core knows; absent elsewhere, where the Add-on ships no texts. It never stands
+   * Required where the manifest declares `products`, requires `translations:v1` or provides
+   * `@phis/server/service/billing-renderer`, refused there when absent or not a locale Core knows; absent
+   * elsewhere, where the Add-on ships no texts. It never stands
    * for what a person types on the Site through the Add-on's Forms: that is the Site's language, or the
    * one the Form states.
    *
