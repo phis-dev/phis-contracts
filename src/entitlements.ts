@@ -53,7 +53,11 @@ export type PhisEntitlement = {
   readonly subject: PhisEntitlementSubject;
   /** The Add-on that wrote it, or `PHIS_ENTITLEMENT_CORE_SOURCE`. */
   readonly source: string;
-  /** The source's own name for it -- an order number -- unique per source and product. */
+  /**
+   * The source's own name for it -- an order number -- unique per source and product. Where the order lives
+   * in an external system, deriving the reference from its id is the bridge's business: derived, stable,
+   * never reused.
+   */
   readonly reference: string;
   readonly startsAt: string;
   /**

@@ -80,7 +80,11 @@ export type PhisBillingParty = {
   taxId: string | null;
 };
 
-/** Who issued a document in law: the merchant, or the Provider as Merchant of Record ("Sold through Link, LLC"). */
+/**
+ * Who issued a document in law: the merchant, or the Provider as Merchant of Record ("Sold through Link, LLC").
+ * `kind` may grow in a minor release; a consumer treats a kind it does not know as unsupported and does not fail.
+ * A `reference` or `idempotencyKey` taken from an external system is the bridge's business: derived, stable, never reused.
+ */
 export type PhisBillingDocumentIssuer = {
   kind: "merchant" | "provider";
   name: string;
@@ -246,6 +250,7 @@ export type PhisBillingPaymentState = "open" | "partially-paid" | "paid" | "writ
 /**
  * How money reached a document: `card` (a payment through `payments:v1`), `transfer` (a bank transfer),
  * `cash`, `offset` (netted against a credit note or a prepayment), `other`.
+ * The list may grow in a minor release; a consumer treats a value it does not know as unsupported and does not fail.
  */
 export type PhisBillingSettlementMethod = "card" | "transfer" | "cash" | "offset" | "other";
 

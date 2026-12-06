@@ -770,6 +770,7 @@ export type PhisPaymentSubscriptionPeriod = {
 
 export type PhisPaymentSubscriptionCreateInput = {
   profileKey: string;
+  /** An external system's reference and the `idempotencyKey` derived from it are the bridge's business: derived, stable, never reused. */
   reference: string;
   idempotencyKey: string;
   payerReference: string;
@@ -1718,6 +1719,11 @@ export type PhisPaymentGrantedOperation =
   /** Read what this consumer's payments settled (`listSettlements`); only for an acting Admin or Accountant. */
   | "settlement-read";
 
+/**
+ * Who may take a merchant action (capture, refund, cancel) on a payment. An action that comes from a
+ * bridged external system runs through the bridge Add-on's own event handler (listed in `events`); a
+ * verified hook is none of these. An optional `hooks` list may be added later (additive).
+ */
 export type PhisPaymentMerchantActionPolicy = {
   roles: readonly string[];
   jobs: readonly string[];
@@ -1831,11 +1837,16 @@ export type PhisPaymentPricingBasis = "final" | "net";
  * Core records it when the payment is captured. `merchant-of-record`: the Provider sells, computes and owes
  * it. There is no handling in which a Provider computes the merchant's tax inside its checkout: that tax
  * would never reach Core's ledger and could not tax a stored charge or an invoice.
+ *
+ * The list may grow in a minor release; a consumer treats a value it does not know as unsupported and does not fail.
  */
 export type PhisPaymentTaxHandling = "none" | "stated" | "merchant-of-record";
 export type PhisPaymentPromotionCodes = "none" | "provider";
 
-/** What is sold, never a rate; each Provider maps the closed vocabulary to its own codes. */
+/**
+ * What is sold, never a rate; each Provider maps the closed vocabulary to its own codes.
+ * The list may grow in a minor release; a consumer treats a value it does not know as unsupported and does not fail.
+ */
 export type PhisPaymentTaxCategory =
   | "general"
   | "reduced-goods"

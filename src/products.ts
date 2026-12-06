@@ -26,6 +26,13 @@
  *    type into its Form: that is rule 3, unless the Form states another language, which is rule 1.
  *
  * The same language holds for every text of a product: title, summary, description and its link's label.
+ *
+ * What a consumer may rely on: `title` is the only text every product has. Summary, description, pictures
+ * and link are optional presentation and may be empty. A supplier may register an identity-only product (a
+ * thin projection: key, type, title) whose presentation stays with the supplier, which shows it itself. The
+ * directory is not a mirror of an external catalogue; a bridge to one registers what Core needs to name,
+ * gate and entitle the product, not a copy of the catalogue. The key and any reference or idempotency key
+ * derived from an external system's identifiers are the bridge's business: derived, stable and never reused.
  */
 
 import { readPhiLinkTarget, type PhiLinkTarget } from "./references.js";
@@ -59,6 +66,7 @@ export type PhisProductState = "draft" | "active" | "withdrawn" | "locked";
  * Who sells it. `own`: the Site, through its seller. `referral`: its publisher, at an address of their
  * own -- no seller of the Site lists it and nothing is recorded here unless the publisher reports it.
  * `payout`: the Site, which owes the publisher a share.
+ * The list may grow in a minor release; a consumer treats a value it does not know as unsupported and does not fail.
  */
 export type PhisProductSale = "own" | "referral" | "payout";
 
