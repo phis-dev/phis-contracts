@@ -142,8 +142,8 @@ export type PhisBillingRenderDocument = Pick<
  * renderer set --accent`, `--logo-asset`) wins over the Theme for either.
  *
  * `logo` is a raster picture a renderer draws, PNG or JPEG, at most `PHIS_BILLING_RENDER_LOGO_MAX_BYTES`:
- * Core hands no SVG, and an SVG brand logo is handed as none, so the renderer prints the seller's name in its
- * place. `accentColor` is `#rrggbb` in lower case. Either is `null` where neither the Theme nor the operator
+ * Core hands no SVG: an SVG brand logo is rasterised to a PNG by Core first (at most 600 px, transparent), and
+ * a logo Core cannot hand is `null`, so the renderer prints the seller's name in its place. `accentColor` is `#rrggbb` in lower case. Either is `null` where neither the Theme nor the operator
  * gives one, and the renderer prints its own default.
  */
 export type PhisBillingRenderBranding = {
