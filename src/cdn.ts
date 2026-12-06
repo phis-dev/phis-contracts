@@ -85,6 +85,20 @@ export const PHIS_CDN_FILE_ARCH_MASK =
  */
 export type PhisCdnFileStorage = "cdn" | "link";
 
+/**
+ * Bit flags of `PhisCdnFileV1.flags`.
+ *
+ * `Private` is reserved for a later tier of gated files (paid downloads behind a signed address). Core sets
+ * it on no file today: every file the catalogue holds is public. When the tier comes it is opt-in, and a
+ * private file is never returned to a caller that did not ask for it.
+ */
+export const PhisCdnFileFlag = {
+  Private: 1 << 0,
+} as const;
+
+/** The most files one `filesPage` answers; also the default and the cap of `files`. */
+export const PHIS_CDN_FILES_PAGE_MAX = 500;
+
 /** One published file, as `cdn:v1` hands it over. */
 export type PhisCdnFileV1 = {
   /** `<name>/<version>/<file>`. */
@@ -103,7 +117,8 @@ export type PhisCdnFileV1 = {
   publishedAt: string;
   /**
    * The file's public address: for `storage: "cdn"` the CDN's base URL and the encoded key, for
-   * `storage: "link"` the source's address, which Core recorded when the file was linked.
+   * `storage: "link"` the source's address, which Core recorded when the file was linked. Everything
+   * `cdn:v1` lists is publicly addressable here (`PhisCdnFileFlag`).
    */
   url: string;
   /**
@@ -121,6 +136,13 @@ export type PhisCdnFileV1 = {
    * from 0.8.1 on always states it; absent reads as 0.
    */
   arch?: number;
+  /**
+   * `PhisCdnFileFlag` bits; absent reads as 0. Core sets none today. A listing an Add-on hands to the public
+   * -- a public hook such as the Releases Add-on's `cdn-files`, a download page, an update feed -- skips
+   * every file with `Private` set, whatever it was given, so a private tier added later never leaks a name
+   * through a listing written before it.
+   */
+  flags?: number;
 };
 
 /**
@@ -139,9 +161,19 @@ export type PhisCdnCapabilityV1 = {
   /**
    * The Site's offered files, ordered by name, then newest first within a name.
    *
-   * `name` narrows to one name; `limit` defaults to and is capped at 500.
+   * `name` narrows to one name; `limit` defaults to and is capped at 500. A catalogue larger than that is
+   * cut without saying so: read it with `filesPage`.
    */
   files(query?: { name?: string; limit?: number }): Promise<PhisCdnFileV1[]>;
+  /**
+   * `files` a page at a time, in the same order: `limit` defaults to 100 and is at most
+   * `PHIS_CDN_FILES_PAGE_MAX`; `cursor` is the answer's, `null` on the last page, and opaque. A public
+   * listing passes the cursor on rather than stopping at one page.
+   */
+  filesPage(query?: { name?: string; limit?: number; cursor?: string | null }): Promise<{
+    files: PhisCdnFileV1[];
+    cursor: string | null;
+  }>;
 };
 
 /**

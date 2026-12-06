@@ -6,7 +6,7 @@ import type {
   PhisPaymentSubscriptionId,
   PhisPaymentTaxCategory,
 } from "./payments.js";
-import type { PhisTaxTransactionId } from "./taxes.js";
+import type { PhisTaxability, PhisTaxTransactionId } from "./taxes.js";
 
 /**
  * Billing documents: every invoice, receipt, credit note, reminder and confirmation of a Site, in one place
@@ -20,9 +20,14 @@ import type { PhisTaxTransactionId } from "./taxes.js";
  * come from several issuers, and each Add-on works without the others.
  *
  * A document is immutable once issued: kind, number, issuer, content, subject, reference and links never
- * change. Only the file (once), the status, `paymentState`, `Credited` and `Detached` move. A correction
- * is a credit note, never an edit; cancelling an available invoice is a credit note of its remaining
- * total. Core does not render PDFs: an issuer renders its file after `issue` has given it its number.
+ * change. Only the file (once), the status, the settlements (added, never changed), a write-off,
+ * `creditedMinor`, `Credited` and `Detached` move, and `paymentState` follows from them. A correction is a
+ * credit note, never an edit; cancelling an available invoice is a credit note of its remaining total.
+ * Core does not render PDFs: an issuer renders its file after `issue` has given it its number.
+ *
+ * Every sale is documented by a full invoice: the buyer with name and address, the service and its date,
+ * the rate and the tax per rate. There is no simplified invoice; a `receipt` or `confirmation` never
+ * stands in for one.
  *
  * Who reads what (Core checks it for the acting user, by the Site role and never by the broader Site
  * access `accounting`, which also includes Maintainers):
@@ -33,19 +38,25 @@ import type { PhisTaxTransactionId } from "./taxes.js";
  *   Core's ticket route only, without `content` and without `open`;
  * - a Maintainer: nothing;
  * - an Add-on (machine): the documents it issued and those of its own sales (`consumerAddonId`); across
- *   issuers by `subject` only for an acting user who is that person, or Admin or Accountant; a file only
- *   through `open`, for an acting user who may open it by these rules.
+ *   issuers by `subject` only for an acting user who is that person, or Admin or Accountant; a file
+ *   through `open`, for an acting user who may open it by these rules, or through `readFile`, the
+ *   documents it issued or of its own sales, without one.
  *
- * Retention: `retainUntil` is the end of the calendar year of `issuedAt` plus ten years, for every issuer,
- * Provider copies under Merchant of Record included; then Core removes the file and the record. A person's
- * deletion request inside that time detaches (`Detached`) rather than deletes.
+ * Retention: `retainUntil` is the end of the calendar year of `issuedAt` plus the Site's retention period
+ * (a Site setting, 10 years unless the operator sets another for the Site's law -- 8 in Germany), the same
+ * for every issuer, Provider copies under Merchant of Record included; then Core removes the file and the
+ * record. A person's deletion request inside that time detaches (`Detached`) rather than deletes. A
+ * document keeps the `retainUntil` it was given when the setting changes later.
  */
 
 export type PhisBillingDocumentId = string;
 
 /**
  * What a document is. A Provider produces `invoice`, `receipt` and `credit-note`; an Add-on may issue all
- * five. `confirmation` is a seller's confirmation of what was paid, never a tax invoice.
+ * five. `confirmation` is a seller's confirmation of what was paid, never a tax invoice. A `reminder` is
+ * not an invoice either: it refers to one invoice (`correctsId`), states its open amount and a new due date
+ * (`content.reminder`, `content.payment`), and its own lines are only what the reminder itself charges --
+ * a reminder fee, interest -- each with its own taxability.
  */
 export type PhisBillingDocumentKind = "invoice" | "credit-note" | "reminder" | "receipt" | "confirmation";
 
@@ -61,7 +72,11 @@ export type PhisBillingParty = {
   city: string | null;
   /** ISO 3166-1 alpha-2. */
   country: string;
-  /** The tax number as printed ("CHE-123.456.789 MWST"); `null` where none is printed. */
+  /**
+   * The tax number as printed ("CHE-123.456.789 MWST"); `null` where none is printed. A seller without one
+   * states `null` and its file prints nothing in its place, never a placeholder; such a seller normally
+   * charges no tax, and its lines say why (`taxability`, such as `not-registered` or `outside-scope`).
+   */
   taxId: string | null;
 };
 
@@ -79,8 +94,23 @@ export type PhisBillingDocumentSource = {
   addonId: string;
 };
 
+/**
+ * What a document line is. `item`: what was sold. `shipping`. `discount`: subtracted from the document's
+ * total. `fee`: a charge of its own, such as a reminder fee. `interest`: interest for late payment, on a
+ * reminder, never taxable (`outside-scope`). Amounts stay magnitudes; the kind says the direction, so a
+ * credit note needs no negative line.
+ */
+export type PhisBillingDocumentLineKind = "item" | "shipping" | "discount" | "fee" | "interest";
+
 /** One line of an issued document, as printed. */
 export type PhisBillingDocumentLine = {
+  /**
+   * The line's reference, unique within the document: for a line taxed through `taxes:v1` the reference
+   * of the calculation's line (`PhisTaxCalculationLine.reference`, `shipping` for shipping), so a credit
+   * note reverses tax by the lines it names (`taxes.reverse`).
+   */
+  reference: string;
+  kind: PhisBillingDocumentLineKind;
   description: string;
   /** A decimal string as printed: "1", "2.5". */
   quantity: string;
@@ -93,7 +123,60 @@ export type PhisBillingDocumentLine = {
   /** Display-only decimal string ("8.1"); `null` where no tax applies. Never enters Core arithmetic. */
   taxRate: string | null;
   taxCategory: PhisPaymentTaxCategory;
+  /**
+   * Why the line is taxed as it is, as the tax calculation said (`PhisTaxCalculationLine.taxability`):
+   * `reverse-charge`, `exempt`, `zero-rated`, `outside-scope` and `not-registered` are what a renderer
+   * prints its legal note from -- the wording stays the issuer's template. A reminder fee is taxable where
+   * the seller's law says so (Switzerland) and `outside-scope` where it is damages (Germany, Austria);
+   * interest is always `outside-scope`.
+   */
+  taxability: PhisTaxability;
   servicePeriod: { from: string; to: string } | null;
+};
+
+/**
+ * A machine-readable payment code as printed on a document, so it can be drawn again without the file.
+ * `swiss-qr-bill`: the Swiss QR bill's payload as encoded (`SPC` 0200 ...), at most 997 characters;
+ * `epc-qr`: the EPC069-12 SEPA credit transfer code (`BCD` ...), at most 331 bytes. The vocabulary grows
+ * with the countries served: a new country is a new `scheme`, which a reader that does not know it shows no
+ * code for.
+ */
+export type PhisBillingPaymentCodeScheme = "swiss-qr-bill" | "epc-qr";
+
+export type PhisBillingPaymentCode = {
+  scheme: PhisBillingPaymentCodeScheme;
+  payload: string;
+};
+
+/** The longest `payload` Core keeps per scheme, in UTF-8 bytes. */
+export const PHIS_BILLING_PAYMENT_CODE_MAX_BYTES: Readonly<Record<PhisBillingPaymentCodeScheme, number>> = {
+  "swiss-qr-bill": 997,
+  "epc-qr": 331,
+};
+
+/**
+ * What the creditor reference is: `qr-reference` (the Swiss QR reference, 27 digits, with a QR-IBAN),
+ * `iso11649` (`RF...`), or `none`.
+ */
+export type PhisBillingReferenceType = "qr-reference" | "iso11649" | "none";
+
+/** How a merchant's invoice or reminder is to be paid (`PhisBillingDocumentContent.payment`). */
+export type PhisBillingPaymentInstructions = {
+  dueAt: string;
+  /** The creditor reference as printed; `null` exactly where `referenceType` is `none`. */
+  reference: string | null;
+  referenceType: PhisBillingReferenceType;
+  iban: string | null;
+  bic: string | null;
+  /** The payment code printed on the document; `null` where none is. */
+  paymentCode: PhisBillingPaymentCode | null;
+  /**
+   * Where the person pays the document online: the `id` of a `GET` route the issuing Add-on's manifest
+   * declares (`apiRoutes`, auth `site-user`), never a path. Core's Billing page shows "Pay online" for an
+   * open document with one, and links to that route with the document's id; the route answers with the
+   * checkout it starts. `null`: not payable online.
+   */
+  payRoute: string | null;
 };
 
 /** What an issued document says, structured; its file prints the same. */
@@ -103,30 +186,41 @@ export type PhisBillingDocumentContent = {
   /** `final`: the line amounts contain the tax; `net`: it is added. */
   basis: "final" | "net";
   seller: PhisBillingParty;
-  /** The buyer as addressed; `null` for a receipt or confirmation without an address. */
+  /**
+   * The buyer as addressed, with name and address: required on an invoice, a credit note and a reminder;
+   * `null` only for a receipt or confirmation without an address.
+   */
   buyer: PhisBillingParty | null;
   lines: readonly PhisBillingDocumentLine[];
   totals: {
     net: PhisPaymentMoney;
     /**
-     * One entry per jurisdiction and rate. `jurisdiction` as `PhisPaymentAddition.jurisdiction` ("DE",
-     * "US-CA"), so an OSS invoice names the member state whose rate it charged; `null` where the document
-     * states none.
+     * One entry per jurisdiction, rate and taxability. `jurisdiction` as `PhisPaymentAddition.jurisdiction`
+     * ("DE", "US-CA"), so an OSS invoice names the member state whose rate it charged; `null` where the
+     * document states none. `taxability` as the lines it sums: a reverse-charged base is an entry of its
+     * own with a zero tax beside the taxed ones.
      */
-    taxes: readonly { rate: string; jurisdiction: string | null; base: PhisPaymentMoney; tax: PhisPaymentMoney }[];
+    taxes: readonly {
+      rate: string;
+      jurisdiction: string | null;
+      taxability: PhisTaxability;
+      base: PhisPaymentMoney;
+      tax: PhisPaymentMoney;
+    }[];
     total: PhisPaymentMoney;
   };
   servicePeriod: { from: string; to: string } | null;
   notes: string | null;
-  /** How a merchant's invoice or reminder is to be paid; `null` for every other document. */
-  payment: {
-    dueAt: string;
-    /** The creditor reference as printed (QR reference or ISO 11649 `RF...`); `null` where none. */
-    reference: string | null;
-    iban: string | null;
-    /** The Swiss QR bill's payload as encoded (`SPC` 0200 ...), so it can be shown again without the file; `null` where none. */
-    swissQr: string | null;
-  } | null;
+  /**
+   * How a merchant's invoice or reminder is to be paid -- for a reminder, the new due date and what pays
+   * the open amount with the reminder's own lines; `null` for every other document.
+   */
+  payment: PhisBillingPaymentInstructions | null;
+  /**
+   * For a reminder: its level (1 for the first) and the referred invoice's open amount on the reminder's
+   * date, in minor units of the document's currency, as printed. `null` for every other document.
+   */
+  reminder: { level: number; openMinor: string } | null;
 };
 
 /** Bit flags of `PhisBillingDocument.flags`. */
@@ -142,8 +236,37 @@ export const PhisBillingDocumentFlag = {
   Detached: 1 << 2,
 } as const;
 
-/** What is known of a merchant invoice's payment, set by its issuer. */
+/**
+ * Where a merchant document's payment stands, as Core derives it from its settlements and a write-off:
+ * `open` (nothing settled), `partially-paid`, `paid` (the settlements reach the open amount), or
+ * `written-off`.
+ */
 export type PhisBillingPaymentState = "open" | "partially-paid" | "paid" | "written-off";
+
+/**
+ * How money reached a document: `card` (a payment through `payments:v1`), `transfer` (a bank transfer),
+ * `cash`, `offset` (netted against a credit note or a prepayment), `other`.
+ */
+export type PhisBillingSettlementMethod = "card" | "transfer" | "cash" | "offset" | "other";
+
+/** One receipt of money for a document, as its issuer recorded it (`recordSettlement`). Never changed or removed. */
+export type PhisBillingSettlement = {
+  at: string;
+  /** Minor units of the document's currency received; positive. */
+  minor: string;
+  method: PhisBillingSettlementMethod;
+  /** The payment through `payments:v1` that brought it; `null` for any other way. */
+  paymentId: PhisPaymentId | null;
+  /** The bank's or the payer's reference ("camt.054 entry ..."); `null` where none. */
+  reference: string | null;
+  /** The person who recorded it by hand; `null` where the issuer recorded it on its own (a payment event). */
+  recordedBy: PhisEntitlementSubject | null;
+  /** When Core recorded it. */
+  recordedAt: string;
+};
+
+/** How many settlements one document takes; one more is refused. */
+export const PHIS_BILLING_SETTLEMENTS_MAX = 100;
 
 /** One billing document of the Site. */
 export type PhisBillingDocument = {
@@ -169,8 +292,25 @@ export type PhisBillingDocument = {
   file: { contentType: "application/pdf" | "text/html"; byteSize: number; sha256: string } | null;
   /** The structured content of an issued document; `null` for a Provider's, whose file is all there is. */
   content: PhisBillingDocumentContent | null;
-  /** For a merchant's invoice or reminder: what is known of its payment; `null` for every other document. */
+  /**
+   * Where a merchant's invoice's payment stands, derived by Core: `paidMinor` is the sum of `settlements`,
+   * `at` the latest settlement's or the write-off's moment (the issue, while open). For a reminder it
+   * concerns the reminder's own lines only (a fee, interest) and is `null` where it has none -- the debt
+   * itself stays the invoice's. `null` for every other document.
+   */
   paymentState: { state: PhisBillingPaymentState; paidMinor: string; at: string } | null;
+  /** Every receipt of money for it, oldest first, at most `PHIS_BILLING_SETTLEMENTS_MAX`; empty where none. */
+  settlements: readonly PhisBillingSettlement[];
+  /** The write-off (`writeOff`); `null` where it was not written off. */
+  writtenOff: { at: string; reason: string; recordedBy: PhisEntitlementSubject | null } | null;
+  /** `content.payment.dueAt`, so a list needs no `content`; `null` where the document has no payment terms. */
+  dueAt: string | null;
+  /**
+   * For an invoice: what credit notes correcting it (`correctsId`) took off, in minor units of its
+   * currency; "0" for every other document. Its open amount is `total - creditedMinor - paidMinor`, and
+   * nothing once it is written off (`phisBillingOpenMinor`).
+   */
+  creditedMinor: string;
   /** Whose document it is: the buyer's subject; `null` for a guest's purchase and once detached. */
   subject: PhisEntitlementSubject | null;
   /** The Add-on whose sale it documents (the Shop). */
@@ -183,6 +323,8 @@ export type PhisBillingDocument = {
   taxTransactionId: PhisTaxTransactionId | null;
   /** The document this one corrects or refers to: a credit note's or a reminder's invoice; `null` otherwise. */
   correctsId: PhisBillingDocumentId | null;
+  /** The person who issued it by hand (a staff-written invoice), as `issue` was told; `null` where an Add-on issued it on its own. */
+  issuedBy: PhisEntitlementSubject | null;
   /** Until when Core keeps it; then the file and the record go. */
   retainUntil: string;
   /** `PhisBillingDocumentFlag`. */
@@ -217,9 +359,16 @@ export type PhisBillingDocumentIssueInput = {
   /**
    * The recorded tax this document prints. Core checks that `content.totals.taxes` equal the transaction's,
    * per jurisdiction and rate, so a document never prints a tax the ledger does not hold. Required where any
-   * `totals.taxes` entry has a non-zero `tax`; absent or `null` otherwise.
+   * `totals.taxes` entry has a non-zero `tax`; optional otherwise -- a reverse-charged or exempt invoice may
+   * name its sale -- and checked the same way where given. A reminder names the transaction of its own
+   * taxed lines (a fee), never its invoice's.
    */
   taxTransactionId?: PhisTaxTransactionId | null;
+  /**
+   * The person issuing it by hand, for a staff-written invoice: the acting user's subject; absent or `null`
+   * where the Add-on issues on its own (a sale's event). Refused where it is not the acting user's.
+   */
+  issuedBy?: PhisEntitlementSubject | null;
   /** `follows`: the PDF is attached next, once the number is known. `none`: no file; only for `receipt` and `confirmation`. */
   file: "follows" | "none";
 };
@@ -298,7 +447,8 @@ export const PhisBillingNumberSeriesFlag = {
 export interface PhisBillingCapabilityV1 {
   /**
    * Documents, newest first, by the access rules above; every filter given narrows. `limit` defaults to 50
-   * and is at most 100; `cursor` is the answer's, `null` on the last page.
+   * and is at most 100; `cursor` is the answer's, `null` on the last page. What is open or overdue is
+   * `paymentStates: ["open", "partially-paid"]` with `dueBefore` now.
    */
   list(input: {
     subject?: PhisEntitlementSubject;
@@ -308,6 +458,22 @@ export interface PhisBillingCapabilityV1 {
     subscriptionId?: PhisPaymentSubscriptionId;
     periodIndex?: number;
     kinds?: readonly PhisBillingDocumentKind[];
+    /** Documents whose `paymentState.state` is one of these; documents without a payment state never match. */
+    paymentStates?: readonly PhisBillingPaymentState[];
+    /** `dueAt` before this instant (exclusive); documents without `dueAt` never match. */
+    dueBefore?: string;
+    /** `dueAt` at or after this instant. */
+    dueAfter?: string;
+    /** `issuedAt` at or after this instant. */
+    issuedFrom?: string;
+    /** `issuedAt` before this instant (exclusive). */
+    issuedTo?: string;
+    /** The number exactly as printed. */
+    number?: string;
+    /** The credit notes and reminders of one invoice. */
+    correctsId?: PhisBillingDocumentId;
+    /** Documents issued by this Add-on (`source.addonId`). */
+    issuerAddonId?: string;
     cursor?: string | null;
     limit?: number;
   }): Promise<{ documents: readonly PhisBillingDocument[]; cursor: string | null }>;
@@ -331,6 +497,18 @@ export interface PhisBillingCapabilityV1 {
    * total would pass the corrected invoice's; one that reaches it sets `Credited` on the invoice.
    */
   issue(input: PhisBillingDocumentIssueInput): Promise<PhisBillingDocument>;
+  /**
+   * The stored file of an `available` document, as a stream, for the Add-on that issued it or whose sale it
+   * documents (`consumerAddonId`) -- without an acting user, so a job resends it or attaches it to a mail.
+   * The bytes are the file as stored, never a fresh rendering. `null` where there is none this caller may
+   * read, or it has no file; a document not `available` is refused (`invalid_state`).
+   */
+  readFile(documentId: PhisBillingDocumentId): Promise<{
+    contentType: "application/pdf" | "text/html";
+    byteSize: number;
+    sha256: string;
+    body: ReadableStream<Uint8Array>;
+  } | null>;
   /** The PDF of a `pending` issued document, once and by its issuer; Core checks size and digest while it stores it. Then `available`. */
   attachFile(input: {
     documentId: PhisBillingDocumentId;
@@ -345,13 +523,32 @@ export interface PhisBillingCapabilityV1 {
    * withdrawn; it is corrected or cancelled by a credit note of its remaining total.
    */
   void(input: { documentId: PhisBillingDocumentId; reason: string }): Promise<PhisBillingDocument>;
-  /** What is known of a merchant invoice's or reminder's payment, by its issuer only; the content stays as issued. */
-  setPaymentState(input: {
+  /**
+   * Records money received for a merchant document that has a payment state, by its issuer only: appended to
+   * `settlements`, and `paymentState` follows. Idempotent on `idempotencyKey` per document: the same key
+   * answers the document as it stands and refuses another settlement (`idempotency_conflict`). Refused
+   * where the settlements would pass the open amount (`total - creditedMinor`), on a written-off document,
+   * past `PHIS_BILLING_SETTLEMENTS_MAX`, and with `recordedBy` that is not the acting user's subject. Emits
+   * `billing-document.changed`. Settling a subscription's period by its invoice is
+   * `payments:v1` `settlePeriodByDocument`, once the invoice is `paid`.
+   */
+  recordSettlement(input: {
     documentId: PhisBillingDocumentId;
-    state: PhisBillingPaymentState;
-    /** Minor units of the document's currency paid so far. */
-    paidMinor: string;
+    settlement: Omit<PhisBillingSettlement, "recordedAt">;
+    idempotencyKey: string;
+  }): Promise<PhisBillingDocument>;
+  /**
+   * Writes off what is still open of a merchant document that has a payment state, by its issuer only:
+   * `paymentState` becomes `written-off` and nothing is open any more. Core reverses no tax: an issuer whose
+   * settings reduce the tax for a bad debt calls `taxes.reverse` itself. Refused on a document that is
+   * `paid` or written off already. Emits `billing-document.changed`.
+   */
+  writeOff(input: {
+    documentId: PhisBillingDocumentId;
+    reason: string;
     at: string;
+    /** The person writing it off: the acting user's subject; absent or `null` where the issuer does it on its own. */
+    recordedBy?: PhisEntitlementSubject | null;
   }): Promise<PhisBillingDocument>;
   /** The open series this Add-on may number from. */
   listSeries(): Promise<readonly PhisBillingNumberSeries[]>;
@@ -370,11 +567,25 @@ export type PhisAddonBillingDescriptor = {
 };
 
 /**
- * Core's event when a document was issued, became available, was voided, credited, its payment state
- * changed, or fetching it was given up. It carries no state -- a handler reads the document -- and reaches
+ * Core's event when a document was issued, became available, was voided, credited, a settlement was
+ * recorded or it was written off, or fetching it was given up. It carries no state -- a handler reads the document -- and reaches
  * the document's source Add-on and, where different, its consumer Add-on.
  */
 export type PhisBillingDocumentChangedEventFacts = {
   event: "billing-document.changed";
   subject: { kind: "billing-document"; documentId: PhisBillingDocumentId; reference: string; version: number };
 };
+
+/**
+ * What is still to be paid of a document, in minor units of its currency: `total - creditedMinor -
+ * paymentState.paidMinor`, never below "0"; "0" where it has no payment state or is written off. For a
+ * reminder that is its own lines' open amount, not the invoice's.
+ */
+export function phisBillingOpenMinor(
+  document: Pick<PhisBillingDocument, "total" | "creditedMinor" | "paymentState">,
+): string {
+  const state = document.paymentState;
+  if (!state || state.state === "written-off") return "0";
+  const open = BigInt(document.total.minor) - BigInt(document.creditedMinor) - BigInt(state.paidMinor);
+  return open > 0n ? open.toString() : "0";
+}

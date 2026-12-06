@@ -20,6 +20,11 @@ import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts } from "./
  * before the server release that delivers it, when both are rolled out together -- `cdnPublish` is named
  * here for `@phis/server` 0.8.1, as `users` arrived beside the server release that built it.
  *
+ * Reserved names, not delivered and not in this list: `@phis/server/payouts:v1` (moving a sale's money to
+ * its payees -- partner accounts at a Provider, onboarding, transfers) and `@phis/server/partners:v1` (the
+ * Site's directory of partners whose ids are payment payees, `PhisPaymentLineItem.payee`). Nothing else
+ * takes these names; what they will hold is decided when they are built.
+ *
  * Still no node builtins. The digests are stated rather than derived, so a manifest stays readable
  * without hashing anything -- Core recomputes them and checks, which is where that belongs.
  */

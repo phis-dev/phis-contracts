@@ -14,7 +14,7 @@
  * (`PhisPaymentFlag`, `PhisPaymentFeatureFlag`, ...), never a boolean: a bit that is not set is "no".
  */
 
-import type { PhisBillingDocumentIssuer } from "./billing.js";
+import type { PhisBillingDocumentId, PhisBillingDocumentIssuer } from "./billing.js";
 import type { PhisEntitlementSubject } from "./entitlements.js";
 import type { PhisProductId } from "./products.js";
 import type { PhisTaxCalculationId, PhisTaxTransactionId } from "./taxes.js";
@@ -604,9 +604,11 @@ export type PhisPaymentDunningPolicy = {
 /**
  * How a subscription's periods are paid. Derived by the consumer from what the profile declares
  * (`chooseCollection`), never chosen by the customer, recorded on the subscription and never changed by
- * itself.
+ * itself. `invoice` needs no Provider: each period is asked for by an invoice of `billing:v1` and settled
+ * when that invoice is paid (`settlePeriodByDocument`) -- a service sold by hand, billed yearly on account.
+ * The list may grow; a consumer handles a mode it does not know as one it does not offer.
  */
-export type PhisPaymentCollectionMode = "automatic" | "payment-request" | "provider-managed";
+export type PhisPaymentCollectionMode = "automatic" | "payment-request" | "provider-managed" | "invoice";
 
 /** How a subscription's periods are paid, with what each mode needs. */
 export type PhisPaymentCollection =
@@ -627,6 +629,24 @@ export type PhisPaymentCollection =
   | {
       /** The Provider runs the schedule (`PhisPaymentScheduleFeatures`). Prepared; refused with `unsupported_operation` until built. */
       mode: "provider-managed";
+    }
+  | {
+      /**
+       * Each period is asked for by an invoice the consumer (or the Add-on issuing for it) issues through
+       * `billing:v1`, naming the period (`subscription`); no Payment is made unless the person pays the
+       * invoice online. The period is paid when its invoice is (`settlePeriodByDocument`).
+       */
+      mode: "invoice";
+      /**
+       * Whole days before the paid period ends that the next one is opened, so its invoice can be issued:
+       * 0 to 30, and less than one period.
+       */
+      leadDays: number;
+      /**
+       * Whole days from an invoice's issue to its due date, as the invoice prints it (`payment.dueAt`): 0 to
+       * 90. Under `invoice` a period's grace counts from that due date, not from the period's start.
+       */
+      dueDays: number;
     };
 
 /** What one charge of a subscription costs and is called: a Payment's amount, pricing and description. */
@@ -654,8 +674,9 @@ export type PhisPaymentSubscriptionTerm = {
  *
  * Period boundaries are computed from the start of the current term (`term`) and never from the day a
  * charge happened to succeed, so a late charge does not move them. Every period is settled by an ordinary
- * Payment: under `automatic` against the payer's stored method, under `payment-request` on a checkout the
- * customer is asked to. Whether what was sold is switched on is the consumer's knowledge alone.
+ * Payment -- under `automatic` against the payer's stored method, under `payment-request` on a checkout the
+ * customer is asked to -- or under `invoice` by its paid invoice (`settlePeriodByDocument`). Whether what
+ * was sold is switched on is the consumer's knowledge alone.
  *
  * A period still unpaid when the subscription's grace ends (`PhisPaymentSubscriptionPeriod.graceEndsAt`)
  * fails, and the subscription ends (`canceled`), in every mode.
@@ -726,11 +747,20 @@ export type PhisPaymentSubscriptionPeriod = {
   amount: PhisPaymentMoney;
   /** `void`: the subscription ended before this period was paid. `failed`: unpaid when the grace ended. */
   status: "open" | "paid" | "failed" | "void";
-  /** Every payment made for this period, in order; where it is paid, the last one paid it. */
+  /** Every payment made for this period, in order; where it is paid by one, the last one paid it. Empty under `invoice` where it was settled by its document. */
   paymentIds: readonly PhisPaymentId[];
+  /**
+   * Under `invoice`: the invoice that asks for this period -- the latest `available` invoice issued through
+   * `billing:v1` naming this subscription and period (`subscription.periodIndex`), linked by Core when it
+   * is issued -- and, once settled, the one that paid it. `null` otherwise and before one is issued.
+   */
+  documentId: PhisBillingDocumentId | null;
   /** Under `payment-request`: when the period was opened and the customer asked to pay; `null` otherwise. */
   requestedAt: string | null;
-  /** `startsAt` plus the subscription's `graceDays`: when the period fails if it is still unpaid. */
+  /**
+   * When the period fails if it is still unpaid: `startsAt` plus the subscription's `graceDays`; under
+   * `invoice` its invoice's due date plus `graceDays` (`startsAt` plus `graceDays` until one is issued).
+   */
   graceEndsAt: string;
   /** The change that opened this period, the first of its term; `null` for every other period. */
   changeId: PhisPaymentSubscriptionChangeId | null;
@@ -780,9 +810,13 @@ export type PhisPaymentSubscriptionChangeRequest = {
   recurring: PhisPaymentSubscriptionTerms;
   /** Absent: the grace stays. 0 to 30, less than one period of the new interval. */
   graceDays?: number;
-  /** Absent: the lead stays. Only under `payment-request`, refused under the other modes; 0 to 30, less than one period. */
+  /** Absent: the lead stays. Only under `payment-request` and `invoice`, refused under the other modes; 0 to 30, less than one period. */
   leadDays?: number;
-  /** Charged once with the change; only with `now`. Absent or `null`: nothing. */
+  /**
+   * Charged once with the change; only with `now`. Absent or `null`: nothing. Under `stated` its pricing
+   * names `calculationId: null`, as `recurring` does: Core calculates the change's due -- the new period, this
+   * part and the credit -- as one sale, with the change's moment as tax date.
+   */
   oneTime?: PhisPaymentSubscriptionTerms | null;
   timing: PhisPaymentSubscriptionChangeTiming;
 };
@@ -807,6 +841,14 @@ export type PhisPaymentSubscriptionChangeQuote = {
   charge: PhisPaymentMoney;
   /** `charge` less `credit`; zero for `period-end`. */
   due: PhisPaymentMoney;
+  /**
+   * Under `stated`: the tax Core calculated on `due` as the change would be made, by the subscription's tax
+   * profile; under `net` the customer pays `due` plus this, under `final` it is contained in `due`. Zero for
+   * `period-end`. `null` under `none` and `merchant-of-record`, where no tax is stated.
+   */
+  tax: PhisPaymentMoney | null;
+  /** That tax per jurisdiction and rate, as a payment's additions (`Inclusive` under `final`); `null` exactly where `tax` is. */
+  additions: readonly PhisPaymentAddition[] | null;
   /** The first period under the new terms, as it would run. */
   period: { startsAt: string; endsAt: string };
 };
@@ -850,8 +892,8 @@ export type PhisPaymentSubscriptionChangeResult = {
 };
 export type PhisPaymentSubscriptionResult = {
   subscription: PhisPaymentSubscription;
-  /** The first payment, with the checkout the customer is sent to. */
-  payment: PhisPaymentCommandResult;
+  /** The first payment, with the checkout the customer is sent to; `null` under `invoice`, where no payment is made. */
+  payment: PhisPaymentCommandResult | null;
 };
 
 export type PhisPaymentErrorCode =
@@ -1038,7 +1080,10 @@ export interface PhisPaymentsCapabilityV1 {
    * The collection mode a subscription with this interval would get at this profile, currency and pricing
    * policy, of the `modes` the consumer allows: the first in Core's order -- `automatic`, then
    * `provider-managed` (never answered until it is built), then `payment-request` -- that the recording
-   * declares for the interval's unit and length. `null`: none, and the consumer does not offer it there.
+   * declares for the interval's unit and length, and then `invoice`, which needs no Provider and is answered
+   * for every interval wherever the consumer lists it (`features`: every unit, no `maxDays`) -- and only
+   * then, so a consumer that does not ask for it never gets it. `null`: none, and the consumer does not
+   * offer it there.
    * Under the grant `read`; a hook may call it, since it reads the recording only. The live check is
    * `listMethods` with `usage: "recurring"` when the payment is made.
    */
@@ -1117,6 +1162,12 @@ export interface PhisPaymentsCapabilityV1 {
    * Stores the agreement and opens its first payment, which under `automatic` also stores the method the
    * customer pays with. The subscription is `pending` until that payment is captured and `canceled` if it
    * never is. `provider-managed` is refused with `unsupported_operation` until it is built.
+   *
+   * Under `invoice` no payment is opened and no checkout: staff start it for a customer, `methodKey`,
+   * `checkoutKind` and `returnPath` are ignored, and the answer's `payment` is `null`. The subscription is
+   * `active` at once with its first period (`first`) `open`, asked for by an invoice and settled by
+   * `settlePeriodByDocument`; a bound entitlement counts from the start, through the grace after the
+   * invoice's due date.
    */
   createSubscription(input: PhisPaymentSubscriptionCreateInput): Promise<PhisPaymentSubscriptionResult>;
   getSubscription(subscriptionId: PhisPaymentSubscriptionId): Promise<PhisPaymentSubscription | null>;
@@ -1147,6 +1198,22 @@ export interface PhisPaymentsCapabilityV1 {
     checkoutKind: PhisPaymentCheckoutKind;
     returnPath: string;
   }): Promise<PhisPaymentCommandResult>;
+  /**
+   * Settles a period under `invoice` by its paid invoice: the period becomes `paid` (no payment), the
+   * subscription `active`, and a bound entitlement's paid end moves on. Core checks that `documentId` is an
+   * `available` invoice of `billing:v1` naming this subscription and period, in its currency, whose
+   * `paymentState` is `paid`. By the subscription's consumer, under the grant `subscription-cancel` (which
+   * settles open periods); idempotent on `idempotencyKey`. `at` is when the money arrived, as the invoice's
+   * last settlement says. Refused under every other mode (`invalid_input`) and for a period already paid by
+   * another document. Emits `payment.changed` (the subscription's facts).
+   */
+  settlePeriodByDocument(input: {
+    subscriptionId: PhisPaymentSubscriptionId;
+    periodIndex: number;
+    documentId: PhisBillingDocumentId;
+    at: string;
+    idempotencyKey: string;
+  }): Promise<PhisPaymentSubscriptionPeriod>;
   /** Charges the subscription to another active stored method of the same payer and profile from now on; only under `automatic`. */
   replaceSubscriptionMethod(input: {
     subscriptionId: PhisPaymentSubscriptionId;
@@ -1782,16 +1849,35 @@ export type PhisPaymentLineItem = {
    */
   product: PhisProductId | null;
   /**
-   * Whose money the line is, as the consumer's own reference (a vendor of a marketplace); `null`: the
-   * Site's own. Opaque to Core. A Provider that declares `SplitsAmongPayees` routes each payee's share to
-   * the account it holds for that payee; any other Provider receives the field and does nothing with it.
-   * Whether the Site sells in its own name or as an agent, and how a payee comes to have an account, is
-   * the operator's setting in a payout Add-on, not this contract's.
+   * Whose money the line is (a vendor of a marketplace); `null`: the Site's own.
+   *
+   * A payee id names a partner for as long as the partner exists: chosen once by whoever keeps the Site's
+   * partners (a payout Add-on, later through the reserved `partners:v1`), never renamed and never reused for
+   * another. It is not a Provider's account id (`acct_...`): which account at which Provider pays a payee
+   * out is the payout Add-on's record, never Core's and never this line's. Core stores it verbatim and
+   * compares it byte for byte; it is 1 to 255 characters without whitespace or control characters (the
+   * rule of every payment reference), case-sensitive.
+   *
+   * A Provider that declares `SplitsAmongPayees` routes each payee's share to the account the payout side
+   * keeps for that payee; any other Provider receives the field and does nothing with it. One payment is one
+   * merchant identity at one Provider (the profile): a sale a partner makes in its own name is a payment of
+   * that partner's own profile, never a `payee` of the Site's. Moving money to payees -- partner accounts,
+   * onboarding, transfers -- is reserved to a capability of its own, `payouts:v1`; neither it nor
+   * `partners:v1` exists yet, and no other contract takes those names.
    */
   payee: string | null;
 };
 
-/** A reduction the consumer decided; the Provider shows it and taxes the reduced amount. */
+/**
+ * A reduction the consumer decided; the Provider shows it and taxes the reduced amount.
+ *
+ * The reference `reverse-charge` is reserved. Under `stated` with the basis `final`, a calculation that
+ * reverse-charges a line reduces its tax-inclusive price by its tax share; the consumer states that
+ * reduction as one more discount with this reference (label "Reverse charge" in its language), Core checks
+ * that it equals the calculation's reduction and leaves it out when it compares the discounts with the
+ * calculation, and the Provider shows it as any discount. Core does the same for a period it calculates
+ * itself. Under any other policy, and for any other reduction, the reference is refused.
+ */
 export type PhisPaymentDiscount = {
   reference: string;
   label: string;
@@ -1853,8 +1939,9 @@ export type PhisPaymentStatedTaxes = {
   /** A tax profile granted to the consumer with `calculate`. */
   profileKey: string;
   /**
-   * The calculation the customer was shown. `null` only in a subscription's `recurring` terms: Core then
-   * calculates each period itself before it charges or asks for it, with the period's start as tax date.
+   * The calculation the customer was shown. `null` only in a subscription's `recurring` terms -- Core then
+   * calculates each period itself before it charges or asks for it, with the period's start as tax date --
+   * and in a change's `oneTime` terms, which Core calculates with the change's due as one sale.
    */
   calculationId: PhisTaxCalculationId | null;
   /** What a validated tax id does in the periods Core calculates itself. */
@@ -1923,8 +2010,9 @@ export const PhisPaymentPricingFeatureFlag = {
    */
   TakesCustomerDetails: 1 << 2,
   /**
-   * The Provider splits a payment among its line items' `payee`s, paying each the share of its lines into an
-   * account it holds for that payee. Without it a `payee` is carried and nothing else happens.
+   * The Provider splits a payment among its line items' `payee`s, paying each the share of its lines into the
+   * account the payout side keeps for that payee (`PhisPaymentLineItem.payee`). Without it a `payee` is
+   * carried and nothing else happens. No Provider declares it before `payouts:v1` exists.
    */
   SplitsAmongPayees: 1 << 3,
 } as const;

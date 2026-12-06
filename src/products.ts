@@ -39,6 +39,14 @@ import { readPhiLinkTarget, type PhiLinkTarget } from "./references.js";
 export type PhisProductId = `@${string}/${string}:${string}`;
 
 /**
+ * The longest product id, in characters, that Core keeps anywhere a product is held: an entitlement, a
+ * delivery report, a payment line. A supplier id and a key that are each within their own bounds may still
+ * make a longer id, and Core refuses such a product -- so an Add-on sizes what carries product ids (a
+ * licence proof listing a bundle's parts, a parser) by this number.
+ */
+export const PHIS_PRODUCT_ID_MAX = 255;
+
+/**
  * `draft`: not yet to be had. `active`: can be acquired. `withdrawn`: no longer acquired, and whoever
  * holds it keeps it as it was. `locked`: no longer acquired, and no entry for it counts while it is
  * locked -- the Site operator's alone, for a product that must not be used.
@@ -97,8 +105,14 @@ export type PhisProductReleasedTerms = {
 
 export type PhisProduct = PhisProductReleasedTerms & {
   readonly id: PhisProductId;
-  /** The Add-on that registered it and delivers it. */
+  /** The Add-on that registered it, and delivers it unless a deliverer claimed it (`deliverer`). */
   readonly supplier: string;
+  /**
+   * The Add-on that claimed the product's delivery by reporting it first, with a manifest that declares it
+   * delivers (`PhisEntitlementsCapabilityV1.reportDelivery`); null: nobody did, and the supplier reports.
+   * Released by staff under Accounting > Products, never by an Add-on.
+   */
+  readonly deliverer: string | null;
   /** The supplier's reference for whose product it is; opaque to Core. Null: the Site's own. */
   readonly publisher: string | null;
   /** The supplier's own word for what it is (`addon`, `download`, `plan`). Core keeps no list of them. */
@@ -412,7 +426,7 @@ export type PhisProductsCapabilityV1 = {
 
 /**
  * Core's event when a product was registered, changed (its description and its gallery included), released,
- * moved to another state or lost or regained its supplier. It carries no state -- a handler reads the product -- and reaches every enabled
+ * moved to another state, lost or regained its supplier, or its deliverer claimed or was released (`deliverer`). It carries no state -- a handler reads the product -- and reaches every enabled
  * Add-on of the Site that declares a handler for it. A seller takes a product out of sale on it.
  */
 export type PhisProductChangedEventFacts = {

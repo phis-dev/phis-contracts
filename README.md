@@ -28,6 +28,7 @@ and change at different moments.
 @phis/contracts/server-capabilities  the capability snapshot phis reports and the UI acts on
 @phis/contracts/site-groups          the membership levels of a Site group, as both ends count them
 @phis/contracts/user-state           the shapes a Module may keep a person's decisions in, and the key grammar
+@phis/contracts/packages             signed files (packages, manifests) and the package listing a source serves
 @phis/contracts/references           the Page reference grammar both sides derive and compare
 @phis/contracts/resource-links       the links from a Phi record into an Add-on's own system
 @phis/contracts/support              the Support ticket vocabulary
@@ -87,7 +88,8 @@ What it covers:
 - **Runtime** -- `PhisAddonRuntimeV1`, `PhisAddonHandler`, `PhisAddonRequestContext`. The artifact
   exports it under the name `phisAddon` (`PhisAddonRuntimeModuleV1`). The request context carries
   `clientIp`, the visitor's address as Core verified it against its trusted proxies (`null` without a
-  browser), so an Add-on never reads forwarding headers.
+  browser), so an Add-on never reads forwarding headers. A handler answers any `Response` -- XML for an
+  update feed, a stream, a redirect -- with its own caching headers; Core only adds `x-request-id`.
 - **Secrets** -- `PhisAddonManifestV1.secrets` declares every secret the Add-on reads
   (`PhisAddonSecretDescriptor`: `name`, `scope` `site` or `addon`, `description`, `flags` with
   `PhisAddonSecretFlag.Required`); `secrets.read` refuses a name and scope not declared, and a hook's
@@ -117,9 +119,16 @@ What it covers:
   `PHIS_ASSET_PUT_MAX_BYTES` and within the slot's and the Site's ceilings. The same bytes in the same slot
   of the same row answer with the file already there; the same bytes anywhere else in the Add-on's Space
   are refused, as `finalize` refuses them.
+- **Signed downloads** -- `storage:v1` and `assets:v1` `signedDownloadUrl` answer a time-limited address
+  (`PhisSignedDownload`, `PHIS_SIGNED_DOWNLOAD_MIN_SECONDS`..`PHIS_SIGNED_DOWNLOAD_MAX_SECONDS`) the Site's
+  storage serves one private object from, so a gated download route checks the entitlement and redirects
+  instead of streaming through Core; `null` where the storage cannot presign
+  (`PhisMediaStorageProbeFlag.PresignedGet`, `PhisMediaStorageAdapter.createDownloadUrl`).
 - **CDN** -- `cdn:v1` (`PhisCdnCapabilityV1`) reads the Site's CDN catalogue: every file offered under
   the Site's name as `PhisCdnFileV1`, with `storage` (`cdn`, copied into the bucket, or `link`, kept at
-  its source), `os` and `arch` (`PhisCdnFileOs`, `PhisCdnFileArch` bits, 0 for not stated).
+  its source), `os` and `arch` (`PhisCdnFileOs`, `PhisCdnFileArch` bits, 0 for not stated). `files`
+  answers at most 500; `filesPage` reads the whole catalogue by cursor. Everything listed is public;
+  `PhisCdnFileFlag.Private` is reserved, set on nothing yet, and a public listing skips it.
   `cdn-publish:v1` (`PhisCdnPublishCapabilityV1`, a grant of its own) puts a file in: `import` hands Core
   an https address, a size and a SHA-256, and Core fetches, checks and uploads the bytes itself; `link`
   records the same fields without bytes moving. Both are idempotent per key and SHA-256 and answer a
@@ -190,6 +199,14 @@ What it covers:
   `issue` allocates the number from a series and fixes the content, `attachFile` adds the PDF once. The
   manifest's `billing.issuedBy` names the Add-ons that may issue for this Add-on's sales. Core's event
   `billing-document.changed` reaches the source and the consumer Add-on.
+- **Entitlements** -- `PhisEntitlementsCapabilityV1` (`entitlements:v1`, `/entitlements`). A product's
+  delivery is reported by its deliverer -- the first Add-on whose manifest declares it delivers
+  (`entitlements: { delivers: { reason } }`, `PhisAddonEntitlementsDescriptor`) and reports for the product
+  claims it (`PhisProduct.deliverer`), staff release a claim -- else by its supplier. `grant` takes
+  `replaces` (`PhisEntitlement.replaces`), so a supplier reads a switch as one move;
+  `PhisEntitlementStateFlag.InGrace` stands while an answer counts only by a subscription's grace.
+- **Notifications** -- a recipient is a member (`user`), a person by entitlement subject (`subject`), or a
+  `contact` who gave the Add-on their address.
 - **Observing payments** -- an Add-on whose manifest asks (`payments: { observe: { reason } }`,
   `PhisAddonPaymentsDescriptor`) and which the operator grants per payment profile
   (`PhisPaymentProfileDraft.observers`) is told of every payment of that profile (`payment.changed`) and
@@ -238,16 +255,19 @@ a profile's features per currency and per policy (`refreshProfileFeatures`, a me
 answers them from the recording with `profileFeatures` and `chooseCollection`, the two Payment
 operations a hook may call; nothing reads a Provider's name.
 
-A subscription is collected in one of three modes (`PhisPaymentCollection`): `automatic` (Core charges
+A subscription is collected in one of four modes (`PhisPaymentCollection`): `automatic` (Core charges
 the stored method, with a dunning policy), `payment-request` (Core asks the customer to pay each period
-on a checkout, `leadDays` before the paid one ends) and `provider-managed` (the Provider runs the
-schedule; prepared in the contract, refused until built). Every subscription has its own `graceDays`, 0
+on a checkout, `leadDays` before the paid one ends), `provider-managed` (the Provider runs the
+schedule; prepared in the contract, refused until built) and `invoice` (no Provider: staff start it, each
+period is asked for by an invoice of `billing:v1` due `dueDays` after issue, and settled by
+`settlePeriodByDocument` once that invoice is paid). Every subscription has its own `graceDays`, 0
 to 30: a bound entitlement counts that long after an unpaid period's end, and a period still unpaid then
 ends the subscription -- there is no `unpaid` state. `payment.changed` names the `moment` of a requested
 period (`requested`, `reminder`, `due`, `grace-ending`) and the `changeId` of a change. A subscription
 changes terms with `previewSubscriptionChange` and `changeSubscription` (up at once, with the unused
 share of the paid period credited and the rest paid on a checkout, starting a new term; down or sideways
-at the period end), `cancelSubscriptionChange`, `listSubscriptionChanges` and `subscriptionCredit`.
+at the period end; under `stated` the quote carries the due's `tax` and `additions`),
+`cancelSubscriptionChange`, `listSubscriptionChanges` and `subscriptionCredit`.
 
 After a capture or a refund Core archives the Provider's documents (`listDocuments`, `fetchDocument`) into
 `billing:v1` and records what was settled (`observeSettlements`, read with `listSettlements` by Admin and
@@ -260,8 +280,11 @@ Tax is either `none`, `stated` -- Core calculated it before the payment through 
 reverses it on a refund (`refund` with `tax`, `PhisPaymentRefund.taxTransactionId`) -- or
 `merchant-of-record`; a Provider never computes the merchant's tax in its checkout. A method states its
 `reach` (`PhisPaymentMethodReach`: payer countries, smallest and largest amount in the probed currency),
-recorded per policy. A line item names the `product` it sells and the `payee` whose money it is;
-`PhisPaymentPricingFeatureFlag.SplitsAmongPayees` says a Provider splits a payment among them.
+recorded per policy. A line item names the `product` it sells and the `payee` whose money it is -- a
+partner id that is stable for the partner's life, never a Provider account id;
+`PhisPaymentPricingFeatureFlag.SplitsAmongPayees` says a Provider splits a payment among them, and the
+names `payouts:v1` and `partners:v1` are reserved for moving that money. Under `final` a reverse charge is
+stated as a discount with the reserved reference `reverse-charge`.
 `totals.instrumentCountry` is the card's issuing country, kept as tax evidence.
 See the normative [Payment contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS.md)
 and [Stripe/profile contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS_STRIPE.md).
@@ -271,7 +294,7 @@ and [Stripe/profile contract](https://github.com/phis-dev/phis-server/blob/main/
 Every billing document of a Site in one model (`PhisBillingDocument`): the Provider's, fetched by Core
 after a payment, and the merchant's own invoices, credit notes, reminders, receipts and confirmations,
 issued by Add-ons through `billing:v1` (`PhisBillingCapabilityV1`). Core keeps them in its own private
-storage for ten years after the year of issue, numbers the issued invoices, credit notes and reminders
+storage for the Site's retention period (10 years unless set otherwise) after the year of issue, numbers the issued invoices, credit notes and reminders
 gap-free from the Site's number series (`PhisBillingNumberSeries`, template `PHI-{YY}{xxxxx}`: the run of
 `x` is the serial's minimum width, `{YYYY}`, `{YY}` and `{MM}` are shown only, reset `none` or `yearly`),
 and shows a person all of theirs and Admin and Accountant all of them. A document never changes once
@@ -279,8 +302,25 @@ issued; a correction is a credit note. `PhisBillingDocumentFlag` (`Voided`, `Cre
 `PhisBillingNumberSeriesFlag` (`Closed`, `Used`) carry its yes/no facts. The manifest field `billing`
 (`PhisAddonBillingDescriptor`) declares what an Add-on issues and who may issue for it. A document's
 `totals.taxes` name the `jurisdiction` of each rate, and a document that prints tax names the recorded
-tax transaction it prints (`taxTransactionId`), which Core checks against the ledger. Also re-exported
-by `/addon`.
+tax transaction it prints (`taxTransactionId`), which Core checks against the ledger. Lines carry a
+`reference`, a `kind` (`item`, `shipping`, `discount`, `fee`, `interest`) and their `taxability`, as do the
+tax totals. Payment instructions are generic (`PhisBillingPaymentInstructions`: reference type, IBAN, BIC,
+a `paymentCode` by scheme -- `swiss-qr-bill`, `epc-qr` -- and the issuer's `payRoute`). Money received is
+recorded by the issuer as settlements (`recordSettlement`, `PhisBillingSettlement`), from which Core derives
+`paymentState`; `writeOff` ends what is open; `creditedMinor` and `phisBillingOpenMinor` give the open
+amount; `list` filters by payment state, due and issue dates, number, corrected invoice and issuer. A
+reminder refers to its invoice (`content.reminder`: level, open amount) and charges only its own lines.
+`readFile` hands the issuer or the consumer the stored file without an acting user. Every sale is
+documented by a full invoice; there is no simplified invoice. Also re-exported by `/addon`.
+
+## `/packages`
+
+What a publisher signs and how it travels. `PhisSignatureV1` covers a subject -- `kind` (`package`,
+`manifest`, `file`), `name`, `version` and `sha256` -- with the key id, algorithm (Ed25519) and `signedAt`;
+`encodePhisSignedPayload` gives the exact text signed, `readPhisSignature` reads a signature document, and
+`PhisTrustedSigningKeyV1` is a key a verifier trusts. `PhisPackageListingV1` is the listing a source
+serves (rows, prices, the signed `asset`, `restricted`, `attributes` of `phis.package`). Types and pure
+functions only; verifying is the installer's. Also re-exported by `/addon`.
 
 ## `/taxes`
 

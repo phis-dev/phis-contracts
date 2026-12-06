@@ -1,4 +1,4 @@
-import type { PhiMediaUploadPlan } from "./media-storage.js";
+import type { PhiMediaUploadPlan, PhisSignedDownload, PhisSignedDownloadOptions } from "./media-storage.js";
 
 /**
  * Files on a row: `@phis/server/assets:v1`.
@@ -157,6 +157,17 @@ export type PhisAssetsCapabilityV1 = {
     /** What the file was called where it came from. Core makes one up when there is nothing to use. */
     fileName?: string;
   }): Promise<PhisAddonAssetView>;
+  /**
+   * A time-limited address the Site's storage serves one file of this Add-on's slots from (`id` as
+   * `PhisAddonAssetView.id`), for a slot whose `delivery` keeps it from the public: the Add-on's route
+   * checks who may have it, then redirects there (`302`, `Cache-Control: no-store`) instead of streaming.
+   *
+   * The authority is the Add-on's own over its own tables, as for `put`: with an acting user the row's
+   * read authority applies, without one (a job) the file is the Add-on's. `null` for a file that is not
+   * there, and where the Site's storage cannot presign (`PhisMediaStorageProbeFlag.PresignedGet` unset) --
+   * the Add-on then serves the file another way. Bounds as for `storage:v1` `signedDownloadUrl`.
+   */
+  signedDownloadUrl(input: PhisSignedDownloadOptions & { table: string; id: string }): Promise<PhisSignedDownload | null>;
   /** Gives an unredeemed reservation up. An abandoned one expires on its own; this is the tidy path. */
   abandon(input: { table: string; token: string }): Promise<boolean>;
   /**

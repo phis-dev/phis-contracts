@@ -386,7 +386,40 @@ export function choosePhisMediaChecksumAlgorithm(
 export const PhisMediaStorageProbeFlag = {
   /** A small object could be written, read back, and removed again. */
   Writable: 1 << 0,
+  /**
+   * A time-limited download address for the probe object (`createDownloadUrl`) was made and fetched back
+   * without credentials, with the asked content disposition. Without it Core never asks the Profile for
+   * one, and `signedDownloadUrl` answers `null` there.
+   */
+  PresignedGet: 1 << 1,
 } as const;
+
+/** The shortest life a signed download address may be asked for, in seconds. */
+export const PHIS_SIGNED_DOWNLOAD_MIN_SECONDS = 60;
+/** The longest life a signed download address may be asked for, in seconds. */
+export const PHIS_SIGNED_DOWNLOAD_MAX_SECONDS = 3600;
+
+/**
+ * What a signed download address is asked for (`storage:v1` and `assets:v1` `signedDownloadUrl`).
+ * `expiresInSeconds` lies within `PHIS_SIGNED_DOWNLOAD_MIN_SECONDS` and `PHIS_SIGNED_DOWNLOAD_MAX_SECONDS`;
+ * outside them it is refused. `disposition` absent: `attachment`. `filename` is what a browser saves the file
+ * as; absent: the object's own name.
+ */
+export type PhisSignedDownloadOptions = {
+  expiresInSeconds: number;
+  disposition?: "attachment" | "inline";
+  filename?: string;
+};
+
+/**
+ * A time-limited address the storage serves one object from, without credentials and without the bytes
+ * passing through Core. Anyone holding it can fetch the object until `expiresAt`: hand it to the one
+ * person who may, by a redirect (`302`, `Cache-Control: no-store`), and never store or list it.
+ */
+export type PhisSignedDownload = {
+  url: string;
+  expiresAt: string;
+};
 
 export type PhisMediaStorageProbe = {
   /** `PhisMediaStorageProbeFlag`. */
@@ -500,6 +533,22 @@ export interface PhisMediaStorageAdapter {
   listPrefix(prefix: string): Promise<PhisMediaObjectHead[]>;
   /** States how the Client is to deliver this body. */
   createUploadPlan(input: PhiMediaUploadPlanInput): Promise<PhiMediaUploadPlan>;
+  /**
+   * A time-limited address the storage serves one object from directly: the counterpart of a
+   * `presigned-put` plan for reading (S3: a SigV4 query-signed `GET`). It names the response's content type
+   * and disposition, so the storage answers with those whatever the object's metadata says. Core asks only
+   * a Profile whose probe set `PresignedGet`, and only for an object it knows to exist.
+   *
+   * `null` where the Provider cannot presign -- the Local one, whose files only Core serves -- which is an
+   * answer and not a fault: the caller then streams the object through its own route.
+   */
+  createDownloadUrl(input: {
+    storageKey: string;
+    expiresAt: string;
+    contentType: string;
+    disposition: "attachment" | "inline";
+    fileName: string | null;
+  }): Promise<PhisSignedDownload | null>;
   /**
    * Says how what is left of an already opened assembly is to be delivered.
    *

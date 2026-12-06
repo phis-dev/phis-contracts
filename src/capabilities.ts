@@ -13,9 +13,14 @@
  */
 
 import type { PhisAssetChangedEventFacts, PhisAssetsCapabilityV1 } from "./assets.js";
+import type { PhisSignedDownload, PhisSignedDownloadOptions } from "./media-storage.js";
 import type { PhisBillingCapabilityV1, PhisBillingDocumentChangedEventFacts } from "./billing.js";
 import type { PhisAddonEmittedEventId, PhisAddonThreadEventId } from "./core.js";
-import type { PhisEntitlementChangedEventFacts, PhisEntitlementsCapabilityV1 } from "./entitlements.js";
+import type {
+  PhisEntitlementChangedEventFacts,
+  PhisEntitlementsCapabilityV1,
+  PhisEntitlementSubject,
+} from "./entitlements.js";
 import type { PhisProductChangedEventFacts, PhisProductsCapabilityV1 } from "./products.js";
 import type { PhisCdnCapabilityV1, PhisCdnPublishCapabilityV1 } from "./cdn.js";
 import type { PhisTranslationsCapabilityV1 } from "./translation.js";
@@ -273,6 +278,18 @@ export type PhisStorageCapabilityV1 = {
     contentType: string;
   } | null>;
   head(key: string): Promise<{ key: string; byteSize: number; contentType: string } | null>;
+  /**
+   * A time-limited address the Site's storage serves one of this Add-on's objects from, so a gated download
+   * does not stream through Core: the Add-on's route checks who may have it (`entitlements.check`), then
+   * redirects there (`302`, `Cache-Control: no-store`).
+   *
+   * `null` for an object that is not there, and where the Site's storage cannot presign
+   * (`PhisMediaStorageProbeFlag.PresignedGet` unset, the Local storage) -- the Add-on then streams the object
+   * from `get` through its route, as before. Refused (`invalid_input`) for an `expiresInSeconds` outside
+   * `PHIS_SIGNED_DOWNLOAD_MIN_SECONDS`..`PHIS_SIGNED_DOWNLOAD_MAX_SECONDS`. No acting user is needed; an
+   * unverified hook gets none.
+   */
+  signedDownloadUrl(input: PhisSignedDownloadOptions & { key: string }): Promise<PhisSignedDownload | null>;
   /** Whether an object was removed. Removing what is not there is not an error. */
   remove(key: string): Promise<boolean>;
   /** The Add-on's own keys under a prefix, relative as they were given. */
@@ -332,8 +349,12 @@ export type PhisSecretScope = "site" | "addon";
  * subject, body, `from`, header or attachment on the call, because every one of those is a decision
  * about how a Site speaks, and a Site speaks with one voice.
  *
- * Two recipients. A `user` is a member of this Site, named by id: the address is resolved when the
+ * Three recipients. A `user` is a member of this Site, named by id: the address is resolved when the
  * message is sent, so a corrected address is used and a membership that is gone is not written to.
+ * A `subject` is a person named by their entitlement subject (`entitlements:v1`), which is all an event
+ * handler knows of a buyer: Core resolves it to the member it stands for when the message is sent, as for
+ * a `user`, and the Add-on never learns the user id or the address. A subject that stands for nobody on
+ * this Site any more -- gone, detached -- is not written to, and the call answers `null` as for a repeat.
  * A `contact` is a person who has no account here and gave this Add-on their address for exactly this
  * purpose -- a guest who placed an order, somebody who filled in a form. It is the one place an Add-on
  * hands Core an address, and it is admitted on two conditions Core enforces: the occasion is one the
@@ -355,6 +376,7 @@ export type PhisNotificationsCapabilityV1 = {
 
 export type PhisNotificationRecipient =
   | { kind: "user"; userId: number; locale?: string | null }
+  | { kind: "subject"; subject: PhisEntitlementSubject; locale?: string | null }
   | { kind: "contact"; address: string; locale: string; name?: string | null };
 
 export type PhisNotificationInput = {

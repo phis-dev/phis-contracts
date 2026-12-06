@@ -68,6 +68,10 @@ export type PhisTaxRateTaxability = Extract<PhisTaxability, "taxable" | "zero-ra
  * `PhisPaymentCustomerDetails.taxIds[].type` carries one of these wherever `taxes:v1` reads it; any other
  * type there is refused (`invalid_input`). The two that have a registry (VIES, the Swiss UID register);
  * a further type is added when it is needed, which breaks nobody.
+ *
+ * `ch_vat` also takes a Liechtenstein MWST number (five digits) for a customer in `LI`: Switzerland and
+ * Liechtenstein are one VAT area. A Liechtenstein number is checked for its format only; the Swiss UID
+ * register does not hold it.
  */
 export type PhisTaxIdType = "eu_vat" | "ch_vat";
 
@@ -116,6 +120,11 @@ export type PhisTaxProviderFeatures = {
     kind: PhisTaxRegistrationKind;
     activeFrom: string;
     expiresAt: string | null;
+    /**
+     * The seller's tax id under this registration as printed ("DE123456789"), so a calculation names it in
+     * `seller.taxId`; absent or `null` where the engine does not know it.
+     */
+    taxId?: string | null;
   }[];
   /** What the customer's address must hold, per country (`US`: postal code; `*`: every other country). */
   location: readonly { country: string; requires: readonly ("postalCode" | "region")[] }[];
@@ -235,6 +244,8 @@ export type PhisTaxCalculationLine = {
   /** "CH", "DE", "US-CA". */
   jurisdiction: string | null;
   taxability: PhisTaxability;
+  /** The tax's name as the engine gives it ("MWST", "VAT", "Sales tax"), in the engine's words; absent or `null` where it gives none. */
+  label?: string | null;
 };
 
 /** Bit flags of `PhisTaxCalculation.flags` and `PhisTaxTransaction.flags`. */

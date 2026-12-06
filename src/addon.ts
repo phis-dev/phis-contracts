@@ -30,6 +30,7 @@ import type { PhiAddonMediaLimits } from "./server-capabilities.js";
 import type { PhisAddonUsersAccess } from "./users.js";
 import type { PhisAddonBillingDescriptor } from "./billing.js";
 import type { PhisAddonPaymentsDescriptor } from "./payments.js";
+import type { PhisAddonEntitlementsDescriptor } from "./entitlements.js";
 import type { PhisAddonProductDescriptor } from "./products.js";
 import type { PhisAddonQueryCatalog } from "./queries.js";
 import type { PhisAddonSchemaDescriptor } from "./schema.js";
@@ -566,6 +567,12 @@ export type PhisAddonManifestV1 = {
    */
   payments?: PhisAddonPaymentsDescriptor;
   /**
+   * What this Add-on does with entitlements beyond reading and writing them (`entitlements:v1`): that it
+   * delivers products it does not supply (`delivers`), which the Site's operator sees at install. Absent
+   * means it reports delivery only for products it supplies. Optional for the reason `settings` is.
+   */
+  entitlements?: PhisAddonEntitlementsDescriptor;
+  /**
    * The tables this Add-on owns, or null when it owns none.
    *
    * There is no list of migration steps beside it. The descriptor is the desired shape; what has been
@@ -671,6 +678,12 @@ export type PhisAddonRequestContext = {
   signal: AbortSignal;
 };
 
+/**
+ * A route's or a hook's handler. Its answer is any `Response`: status, headers and body are the handler's,
+ * not only JSON -- an update feed as `application/rss+xml`, a file as a stream, a redirect to a signed
+ * download address -- with the `Cache-Control`, `ETag` or `Content-Disposition` it states. Core passes it
+ * on as it is and only adds `x-request-id`; a `HEAD` loses its body.
+ */
 export type PhisAddonHandler = (
   context: PhisAddonRequestContext,
 ) => Promise<Response> | Response;

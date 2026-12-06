@@ -33,6 +33,13 @@ export const PHIS_ENTITLEMENT_CORE_SOURCE = "@phis/server" as const;
  *
  * Two bits and not one, because they are taken back differently: a revoked entry is over, a suspended one
  * waits -- a period whose payment failed and is being retried.
+ *
+ * Only the entry's own source sets `Suspended`, on its own entry, and only by a decision of its own (staff
+ * holding an order back). Neither the seller of a subscription nor Core sets it for an unpaid period: an
+ * entry bound to a subscription follows it by itself, and the grace after an unpaid period's end is read as
+ * `PhisEntitlementStateFlag.InGrace`. A supplier or deliverer never sets it either -- the entry is not its
+ * own; one that stops a service at the paid end (a hosted instance suspended at `paidUntil`) does so in its
+ * own system on `InGrace`, and the entry keeps counting until `until`.
  */
 export const PhisEntitlementFlag = {
   Revoked: 1 << 0,
@@ -64,15 +71,23 @@ export type PhisEntitlement = {
    * terms needs no write either: the end is read from the latest paid period and the grace of then.
    */
   readonly subscriptionId: PhisPaymentSubscriptionId | null;
+  /**
+   * The entry of the same source this one took the place of (`grant` with `replaces`), named as the source
+   * names it; null where it replaced none. Written once with the entry and never changed. What lets a
+   * supplier read a switch -- Private to Premium, a single part to the whole bundle -- as one move and
+   * resize, re-point a key or carry a device over, rather than deprovision the old product and provision
+   * the new one: the old entry's `revoke` is then no deletion.
+   */
+  readonly replaces: PhisEntitlementReplaced | null;
   /** Null on a product that does not count. */
   readonly quantity: number | null;
   /** `PhisEntitlementFlag`. */
   readonly flags: number;
   /**
-   * How far the entry is delivered, as its suppliers reported it (`reportDelivery`): one report per product
-   * delivered, in product id order -- the entry's own product, or for an entry on a bundle each part whose
-   * supplier reported. Empty until a supplier reports. What the seller's order page shows without knowing
-   * who delivered.
+   * How far the entry is delivered, as reported (`reportDelivery`) by each product's deliverer, or by its
+   * supplier where no deliverer claimed it: one report per product delivered, in product id order -- the
+   * entry's own product, or for an entry on a bundle each part somebody reported. Empty until somebody
+   * reports. What the seller's order page shows without knowing who delivered.
    */
   readonly delivery: readonly PhisEntitlementDelivery[];
   /**
@@ -86,11 +101,17 @@ export type PhisEntitlement = {
   readonly updatedAt: string;
 };
 
+/** An entry named by its source's reference on a product (`PhisEntitlement.replaces`, `grant`'s `replaces`). */
+export type PhisEntitlementReplaced = {
+  readonly product: PhisProductId;
+  readonly reference: string;
+};
+
 /** Whether one entry counts now, and why not (`PhisEntitlement.standing`). */
 export type PhisEntitlementStanding = "valid" | "not-started" | "ended" | "revoked" | "suspended" | "product-locked";
 
 /**
- * How far a supplier has delivered what an entry holds: `pending` (on its way -- a key being made, an
+ * How far what an entry holds is delivered: `pending` (on its way -- a key being made, an
  * account being set up), `delivered`, or `failed` (it gave up; the seller's staff look into it). Separate
  * from `standing`: an entry counts whether or not its product reached the person, and a delivery report
  * never makes one count or stop counting.
@@ -114,7 +135,7 @@ export type PhisEntitlementDeliveryLink = {
   readonly label: string;
 };
 
-/** One supplier's report on one entry (`PhisEntitlement.delivery`). */
+/** One report on one entry and product, by its deliverer or supplier (`PhisEntitlement.delivery`). */
 export type PhisEntitlementDelivery = {
   /** The product delivered: the entry's own, or a part of the bundle the entry is on. */
   readonly product: PhisProductId;
@@ -147,6 +168,8 @@ export type PhisEntitlementDelivery = {
  * `Renews` (`flags`) is set while at least one of those entries is bound to a subscription that has not
  * ended and is not cancelled at its period end -- also while it is `past_due`. An entry without a
  * subscription (lifetime, written by hand) never sets it, so `Renews` never stands without `Entitled`.
+ * `InGrace` (`flags`) is set exactly while `paidUntil` lies in the past and `until` ahead: the answer
+ * counts only by a grace. It never stands without `Entitled`.
  * `quantity` is the product's own: on a counted product the sum over the valid entries on the product
  * itself -- 0 when it is held through bundles only, since a bundle is never counted -- and null on one that
  * does not count or when nobody is entitled; Core counts no use.
@@ -179,6 +202,14 @@ export const PhisEntitlementStateFlag = {
    * Cancelling or resuming at the period end moves it, and Core emits `entitlement.changed` for it.
    */
   Renews: 1 << 1,
+  /**
+   * The answer counts only by a subscription's grace: `paidUntil` has passed, `until` has not. Core emits
+   * `entitlement.changed` once per entry and period when its grace begins (the paid period's end passed
+   * unpaid), when a period paid during the grace clears the bit, and when the grace ends unpaid (the entry
+   * ends, as before) -- so a supplier that suspends a service at the paid end (the supplier's setting, not
+   * Core's) learns of it without polling, and resumes it on the payment. Never set without `Entitled`.
+   */
+  InGrace: 1 << 2,
 } as const;
 
 /** Bit flags of `list`'s `flags`. */
@@ -294,6 +325,14 @@ export type PhisEntitlementsCapabilityV1 = {
      */
     subscriptionId?: PhisPaymentSubscriptionId;
     quantity?: number | null;
+    /**
+     * The entry of this source this one takes the place of -- the product a subscription moved from, on an
+     * upgrade or a downgrade. Recorded on the new entry (`PhisEntitlement.replaces`) and nothing else: the
+     * old entry is not touched, and the source revokes it itself after the grant, as before. Refused where
+     * this source has no entry by that product and reference, and where it names the entry being granted.
+     * Absent: none. A repeated grant answers the first entry, whatever this says.
+     */
+    replaces?: PhisEntitlementReplaced;
   }): Promise<PhisEntitlement>;
   /**
    * Changes this source's own entry: a renewed period, a suspended one, one that stops following its
@@ -320,16 +359,32 @@ export type PhisEntitlementsCapabilityV1 = {
   /** Takes this source's own entry back for good. Null where it has none by that name. */
   revoke(input: { product: PhisProductId; reference: string }): Promise<PhisEntitlement | null>;
   /**
-   * The supplier's report on how far it delivered one entry: `pending`, `delivered` or `failed`, with a
-   * link where the person finds it. Only the supplier of `product` reports -- the Add-on whose id is the
-   * product id's first half -- and nobody else, the seller included; `product` is the entry's own or a part
-   * of the bundle the entry is on, directly or through nested bundles, so each part's supplier reports its
-   * own part. Any entry of the Site, of any source and whatever its standing; refused for a product that is
-   * not the caller's (`forbidden`). Needs no acting user, so an event or job handler reports; an unverified
-   * hook does not. A report replaces the previous one for that entry and product; `link` absent or `null`
-   * removes a link reported before. Emits `entitlement.changed` for the entry's subject and the entry's own
-   * product (the bundle, for a part), so the seller that wrote the entry learns of it; a report that changes
-   * nothing emits nothing. Answers the entry as it now stands, or null where there is none by that id.
+   * The report on how far one entry is delivered: `pending`, `delivered` or `failed`, with a link where the
+   * person finds it. `product` is the entry's own or a part of the bundle the entry is on, directly or
+   * through nested bundles, so each part is reported on its own.
+   *
+   * Who reports a product is its **deliverer**, else its supplier:
+   *
+   * - A deliverer is an Add-on whose manifest declares that it delivers (`PhisAddonManifestV1.entitlements`,
+   *   `delivers`), which the operator sees at install as any other right. The first such Add-on that reports
+   *   for a product claims it, Core records it per product (`PhisProduct.deliverer`), and from then on a
+   *   report on that product by any other Add-on -- the supplier included -- is refused (`forbidden`). Staff
+   *   see the deliverer under Accounting > Products and may release the claim; then the next declaring
+   *   Add-on that reports claims it. Two deliverers for one offer are a bundle with two parts.
+   * - While nobody has claimed a product, its supplier reports -- the Add-on whose id is the product id's
+   *   first half -- as before, and claims nothing by it. An Add-on without the declaration that is not the
+   *   supplier is refused (`forbidden`), the seller included.
+   *
+   * A report by hand -- a product no Add-on delivers, such as a domain registered by staff -- and a
+   * correction are made by staff through Core (Accounting, `phis entitlement delivery`), with the acting
+   * person recorded; they claim nothing either.
+   *
+   * Any entry of the Site, of any source and whatever its standing. Needs no acting user, so an event or job
+   * handler reports; an unverified hook does not. A report replaces the previous one for that entry and
+   * product; `link` absent or `null` removes a link reported before. Emits `entitlement.changed` for the
+   * entry's subject and the entry's own product (the bundle, for a part), so the seller that wrote the entry
+   * learns of it; a report that changes nothing emits nothing. Answers the entry as it now stands, or null
+   * where there is none by that id.
    */
   reportDelivery(input: {
     /** `PhisEntitlement.id`. */
@@ -342,8 +397,9 @@ export type PhisEntitlementsCapabilityV1 = {
 
 /**
  * Core's event when a subject's answer for a product may have changed: an entry was written, changed or
- * taken back, or one ended, or its subscription was cancelled or resumed at the period end (`Renews`) -- or
- * when a supplier reported an entry's delivery (`reportDelivery`). It carries no state -- a handler reads the current answer through the
+ * taken back, or one ended, or its subscription was cancelled or resumed at the period end (`Renews`), or
+ * an entry's paid period ended unpaid and its grace began, or the grace ended (`InGrace`) -- or when an
+ * entry's delivery was reported (`reportDelivery`). It carries no state -- a handler reads the current answer through the
  * capability -- and reaches every enabled Add-on of the Site that declares a handler for it.
  *
  * An entry on a bundle changes the answer for its parts as well, so the event is also emitted once for
@@ -354,4 +410,19 @@ export type PhisEntitlementsCapabilityV1 = {
 export type PhisEntitlementChangedEventFacts = {
   event: "entitlement.changed";
   subject: { kind: "entitlement"; subject: PhisEntitlementSubject; product: PhisProductId };
+};
+
+/**
+ * What an Add-on's manifest says about entitlements (`PhisAddonManifestV1.entitlements`).
+ *
+ * `delivers`: it delivers products it does not supply -- licence keys for products `@phis/products` keeps,
+ * a hosted instance for a product staff made by hand -- and so may report their delivery
+ * (`PhisEntitlementsCapabilityV1.reportDelivery`). The first report it makes for a product claims that
+ * product for it. `reason` is the one line the operator reads at install ("Issues licence keys").
+ * Declared rather than taken, as `payments.observe` is: the manifest is covered by the digest, so what an
+ * installed Add-on may claim is readable at install. Absent: it reports only for products it supplies,
+ * and only while nobody claimed them. Requires `entitlements:v1`, through which it reports.
+ */
+export type PhisAddonEntitlementsDescriptor = {
+  delivers?: { reason: string };
 };

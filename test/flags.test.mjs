@@ -24,6 +24,7 @@ import { PhiSearchIndexWriteResultFlag, PhiSearchSnippetSegmentFlag } from "../d
 import { PhisThreadReaderFlag } from "../dist/threads.js";
 import { PhisAddonInstallationFlag, PhisAddonSecretFlag } from "../dist/addon.js";
 import * as addonIndex from "../dist/addon-index.js";
+import * as cdn from "../dist/cdn.js";
 
 const flagObjects = {
   PhisPaymentFlag: payments.PhisPaymentFlag,
@@ -59,6 +60,7 @@ const flagObjects = {
   PhisTaxRateFlag: taxes.PhisTaxRateFlag,
   PhisTaxCalculationFlag: taxes.PhisTaxCalculationFlag,
   PhisTaxRateSourceFeatureFlag: taxes.PhisTaxRateSourceFeatureFlag,
+  PhisCdnFileFlag: cdn.PhisCdnFileFlag,
 };
 
 for (const [name, flags] of Object.entries(flagObjects)) {
@@ -115,4 +117,20 @@ test("every service kind has interface version 1 and the digest its documented r
     const digest = createHash("sha256").update(`phi-server-service-kind:${kind}:v1`).digest("hex");
     assert.equal(PHIS_SERVICE_INTERFACE_DIGESTS[kind], digest, kind);
   }
+});
+
+test("0.11 adds its bits where the design names them", () => {
+  assert.equal(entitlements.PhisEntitlementStateFlag.InGrace, 4);
+  assert.equal(PhisMediaStorageProbeFlag.PresignedGet, 2);
+  assert.equal(cdn.PhisCdnFileFlag.Private, 1);
+});
+
+test("the 0.11 limits are stated", () => {
+  assert.equal(products.PHIS_PRODUCT_ID_MAX, 255);
+  assert.equal(billing.PHIS_BILLING_SETTLEMENTS_MAX, 100);
+  assert.deepEqual(billing.PHIS_BILLING_PAYMENT_CODE_MAX_BYTES, { "swiss-qr-bill": 997, "epc-qr": 331 });
+  assert.equal(cdn.PHIS_CDN_FILES_PAGE_MAX, 500);
+  assert.equal(addonIndex.PHIS_SIGNED_DOWNLOAD_MIN_SECONDS, 60);
+  assert.equal(addonIndex.PHIS_SIGNED_DOWNLOAD_MAX_SECONDS, 3600);
+  assert.equal(addonIndex.PHIS_PACKAGE_LISTING_VERSION, 1, "/addon re-exports /packages");
 });

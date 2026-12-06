@@ -9,6 +9,7 @@ export * from "./identity-provider.js";
 export * from "./media-library.js";
 export * from "./media-source.js";
 export * from "./media-storage.js";
+export * from "./packages.js";
 export * from "./payments.js";
 export * from "./products.js";
 export * from "./queries.js";
