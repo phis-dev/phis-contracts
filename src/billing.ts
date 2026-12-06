@@ -201,10 +201,13 @@ export type PhisBillingDocumentContent = {
      * One entry per jurisdiction, rate and taxability. `jurisdiction` as `PhisPaymentAddition.jurisdiction`
      * ("DE", "US-CA"), so an OSS invoice names the member state whose rate it charged; `null` where the
      * document states none. `taxability` as the lines it sums: a reverse-charged base is an entry of its
-     * own with a zero tax beside the taxed ones.
+     * own with a zero tax beside the taxed ones. `rate` as `PhisPaymentAddition.rate`, a percentage
+     * ("8.1"); `null` where the tax service stated none -- the document then prints the tax without a rate,
+     * and Core compares it with the recorded tax by jurisdiction only. Where the recorded tax states a rate,
+     * the entry states the same one.
      */
     taxes: readonly {
-      rate: string;
+      rate: string | null;
       jurisdiction: string | null;
       taxability: PhisTaxability;
       base: PhisPaymentMoney;
@@ -247,11 +250,13 @@ export const PhisBillingDocumentFlag = {
 export type PhisBillingPaymentState = "open" | "partially-paid" | "paid" | "written-off";
 
 /**
- * How money reached a document: `card` (a payment through `payments:v1`), `transfer` (a bank transfer),
- * `cash`, `offset` (netted against a credit note or a prepayment), `other`.
+ * How money reached a document: `payment` (a payment through `payments:v1`, whatever its method -- a card,
+ * TWINT, a wallet; `paymentId` names it), `transfer` (a bank transfer), `cash`, `offset` (netted against a
+ * credit note or a prepayment), `other`. Staff recording by hand (Accounting) never record `payment`: it
+ * comes with its payment.
  * The list may grow in a minor release; a consumer treats a value it does not know as unsupported and does not fail.
  */
-export type PhisBillingSettlementMethod = "card" | "transfer" | "cash" | "offset" | "other";
+export type PhisBillingSettlementMethod = "payment" | "transfer" | "cash" | "offset" | "other";
 
 /** One receipt of money for a document, as its issuer recorded it (`recordSettlement`). Never changed or removed. */
 export type PhisBillingSettlement = {

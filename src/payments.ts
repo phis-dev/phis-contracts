@@ -525,6 +525,11 @@ export type PhisPayment = {
   version: number;
   lastObservedAt: string | null;
   /**
+   * When Core first observed the payment `captured` -- the moment an issuer dates a paid invoice or receipt
+   * by; `null` until then. Set once and never moved: a later observation (a refund) leaves it.
+   */
+  capturedAt: string | null;
+  /**
    * Who set the payment in motion. `customer`: a person on a checkout. `merchant` and `schedule`: a
    * stored method was charged without the customer, by a consumer's command or by Core's schedule.
    * `provider` (prepared, not built): a period the Provider charged on its own schedule
@@ -747,6 +752,13 @@ export type PhisPaymentSubscriptionPeriod = {
   amount: PhisPaymentMoney;
   /** `void`: the subscription ended before this period was paid. `failed`: unpaid when the grace ended. */
   status: "open" | "paid" | "failed" | "void";
+  /**
+   * When the period became `paid`: the capture of the payment that paid it (`PhisPayment.capturedAt`); under
+   * `invoice` the settlement of its invoice (`settlePeriodByDocument`'s `at`); for the first period of a term a
+   * change opened, the moment the change took effect (its payment's capture, where its `due` was paid).
+   * `null` while it is not paid. What an issuer dates the period's invoice or receipt by.
+   */
+  paidAt: string | null;
   /** Every payment made for this period, in order; where it is paid by one, the last one paid it. Empty under `invoice` where it was settled by its document. */
   paymentIds: readonly PhisPaymentId[];
   /**
