@@ -417,6 +417,15 @@ export type PhisBillingDocumentIssueInput = {
    * it is `pending`, and Core then renders nothing. `none`: no file; only for `receipt` and `confirmation`.
    */
   file: "follows" | "render" | "none";
+  /**
+   * An invoice that is paid when it is issued (a sale paid online): the settlement, recorded in the same
+   * transaction as the issue, so the document is `paid` from its first moment and its rendering prints it as
+   * paid (`PhisBillingRenderDocument.paymentState`) -- recording it with `recordSettlement` after `issue` would
+   * race with the rendering Core starts at once. The same checks as `recordSettlement` (`minor` at most the
+   * total, `paymentId` of this sale's Add-on, `recordedBy` the acting user's); refused (`invalid_input`) for a
+   * document without a payment state. Its idempotency key is derived from `idempotencyKey`; absent: nothing settled.
+   */
+  settlement?: Omit<PhisBillingSettlement, "recordedAt"> | null;
 };
 
 export type PhisBillingNumberSeriesId = string;

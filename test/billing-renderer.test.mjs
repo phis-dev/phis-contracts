@@ -45,4 +45,15 @@ test("/addon re-exports /billing-renderer", () => {
   assert.equal(addonIndex.PhisBillingRendererFlag, renderer.PhisBillingRendererFlag);
   assert.equal(addonIndex.PHIS_BILLING_RENDER_MAX_BYTES, renderer.PHIS_BILLING_RENDER_MAX_BYTES);
   assert.equal(addonIndex.PHIS_BILLING_RENDERER_TEXTS_CONTEXT, renderer.PHIS_BILLING_RENDERER_TEXTS_CONTEXT);
+  assert.equal(addonIndex.phisBillingRendersPaymentRequest, renderer.phisBillingRendersPaymentRequest);
+});
+
+test("a renderer prints a payment request only while something is open", () => {
+  const at = "2026-12-06T10:00:00.000Z";
+  assert.equal(renderer.phisBillingRendersPaymentRequest(null), true);
+  assert.equal(renderer.phisBillingRendersPaymentRequest({ state: "open", at, openMinor: "1000" }), true);
+  assert.equal(renderer.phisBillingRendersPaymentRequest({ state: "partially-paid", at, openMinor: "400" }), true);
+  assert.equal(renderer.phisBillingRendersPaymentRequest({ state: "paid", at, openMinor: "0" }), false);
+  assert.equal(renderer.phisBillingRendersPaymentRequest({ state: "written-off", at, openMinor: "0" }), false);
+  assert.equal(renderer.phisBillingRendersPaymentRequest({ state: "partially-paid", at, openMinor: "0" }), false);
 });

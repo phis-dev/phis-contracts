@@ -1,4 +1,4 @@
-import type { PhisBillingDocument, PhisBillingDocumentContent, PhisBillingDocumentKind } from "./billing.js";
+import type { PhisBillingDocument, PhisBillingDocumentContent, PhisBillingDocumentKind, PhisBillingPaymentState } from "./billing.js";
 
 /**
  * Billing renderers: turning an issued billing document into its PDF (`@phis/server/service/billing-renderer`).
@@ -133,7 +133,39 @@ export type PhisBillingRenderDocument = Pick<
   content: PhisBillingDocumentContent;
   /** For a credit note or a reminder: the invoice it refers to, as printed; `null` for every other document. */
   corrects: { kind: PhisBillingDocumentKind; number: string | null; issuedAt: string } | null;
+  /**
+   * The document's payment state as Core derives it when the renderer is asked (`PhisBillingDocument.paymentState`
+   * and `phisBillingOpenMinor`); `null` for a document without one (a credit note, a receipt, a confirmation).
+   * `state` is `open`, `partially-paid`, `paid` or `written-off`; `at` the moment of the latest settlement or of the
+   * write-off (the issue, while open); `openMinor` what is still to be paid, in minor units of the document's
+   * currency (`total - creditedMinor - paid`, "0" once paid or written off).
+   *
+   * A renderer prints the payment request (the payment part, the "please pay by" line, the QR bill, the EPC
+   * code) only while something is open: `open` as the document says; `partially-paid` for `openMinor`, with the
+   * payment code's amount `openMinor` too (the code in `content.payment` states the whole total; the renderer
+   * draws the open amount); `paid` as "Paid on <at>" without a payment request; `written-off` without one.
+   * Core asks when the document is rendered, and a PDF is kept as it was printed: a document paid at issue
+   * (`PhisBillingDocumentIssueInput.settlement`) is rendered as paid, a later payment never changes the file.
+   */
+  paymentState: PhisBillingRenderPaymentState | null;
 };
+
+/** What a renderer is told of a document's payment (`PhisBillingRenderDocument.paymentState`). */
+export type PhisBillingRenderPaymentState = {
+  state: PhisBillingPaymentState;
+  at: string;
+  openMinor: string;
+};
+
+/**
+ * Whether a renderer prints a payment request for a document: only while something is open (`open`, `partially-paid`
+ * with `openMinor` above "0"); never for a paid or written-off one, and, for a document without a payment state,
+ * as its `content.payment` says.
+ */
+export function phisBillingRendersPaymentRequest(state: PhisBillingRenderPaymentState | null): boolean {
+  if (state === null) return true;
+  return (state.state === "open" || state.state === "partially-paid") && BigInt(state.openMinor) > 0n;
+}
 
 /**
  * How the Site's documents look, read by Core from the Site itself: `accentColor` is the published Theme's
