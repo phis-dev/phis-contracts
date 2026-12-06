@@ -1,0 +1,121 @@
+import type { PhisBillingDocument, PhisBillingDocumentContent, PhisBillingDocumentKind } from "./billing.js";
+
+/**
+ * Billing renderers: turning an issued billing document into its PDF (`@phis/server/service/billing-renderer`).
+ *
+ * **Core keeps no layout of its own.** What an invoice looks like -- the template, the fonts, a QR bill's
+ * payment part, the legal notes per taxability -- is a replaceable Add-on's business, and every issuer
+ * (the Shop, `@phis/invoices`, a staff-written invoice) uses the same one: the Site's operator selects
+ * which installed renderer a Site prints with (`phis billing renderer set`). None selected: Core renders
+ * nothing, and an issuer attaches its own file.
+ *
+ * **Core asks; the issuer does not.** An issuer issues with `file: "render"` (`billing:v1` `issue`); Core
+ * gives the document its number, and then asks the Site's renderer in a task of its own, retried until it
+ * answers, and stores the file as it stores an attached one. The renderer is handed the document as Core
+ * stores it -- never more -- and answers bytes; it reads nothing of the Site, holds no secret and keeps no
+ * state, so asking it again for the same document is harmless and Core keeps one answer only.
+ */
+
+/** The most bytes one rendering may answer; a larger answer is refused and asked again later. */
+export const PHIS_BILLING_RENDER_MAX_BYTES = 10 * 1024 * 1024;
+
+/** The most bytes of a Site's logo Core hands a renderer (`PhisBillingRenderBranding.logo`). */
+export const PHIS_BILLING_RENDER_LOGO_MAX_BYTES = 1024 * 1024;
+
+/** Bit flags of `PhisBillingRendererProbe.flags`: what a renderer prints beyond the document's text. */
+export const PhisBillingRendererFlag = {
+  /** Prints a Swiss QR bill's payment part from `content.payment.paymentCode` (scheme `swiss-qr-bill`). */
+  SwissQrBill: 1 << 0,
+  /** Prints an EPC069-12 SEPA transfer code from `content.payment.paymentCode` (scheme `epc-qr`). */
+  EpcQr: 1 << 1,
+  /** Answers PDF/A (archival PDF). Shown to the operator; Core requires nothing of it. */
+  PdfA: 1 << 2,
+} as const;
+
+/**
+ * What a renderer can do, asked when the operator selects it (`phis billing renderer set`, `probe`) and
+ * recorded with the selection.
+ *
+ * Core issues with `file: "render"` only what the recorded probe covers: the document's `content.locale`
+ * listed exactly or by its language (`de` covers `de-CH`), and a printed payment code only where its bit is
+ * set. What it does not cover is refused at `issue`, before a number is taken.
+ */
+export type PhisBillingRendererProbe = {
+  /** The formats it answers; Core asks for `application/pdf` and refuses a renderer that does not list it. */
+  formats: readonly "application/pdf"[];
+  /** The locales (BCP 47) it prints its own words in; absent: every locale. */
+  locales?: readonly string[];
+  /** `PhisBillingRendererFlag`. */
+  flags: number;
+};
+
+/**
+ * The document as Core stores it, as a renderer is handed it: what an issued document says and nothing of
+ * its person, its payment state or its storage. Dates are instants (ISO 8601); a renderer prints them in
+ * `PhisBillingRenderInput.timeZone`.
+ */
+export type PhisBillingRenderDocument = Pick<
+  PhisBillingDocument,
+  "id" | "kind" | "number" | "label" | "issuer" | "issuedAt" | "dueAt" | "total" | "reference"
+> & {
+  /** Seller, buyer, lines, totals with the taxes per taxability, payment instructions with the payment code, notes, a reminder's level. */
+  content: PhisBillingDocumentContent;
+  /** For a credit note or a reminder: the invoice it refers to, as printed; `null` for every other document. */
+  corrects: { kind: PhisBillingDocumentKind; number: string | null; issuedAt: string } | null;
+};
+
+/**
+ * How the Site wants its documents to look, as the operator set it with the selection. `logo`: the bytes of
+ * the Media Asset named (PNG, JPEG or SVG, at most `PHIS_BILLING_RENDER_LOGO_MAX_BYTES`), read by Core;
+ * `accentColor`: `#rrggbb`. Either is `null` where none is set, and the renderer prints its own default.
+ */
+export type PhisBillingRenderBranding = {
+  logo: { contentType: "image/png" | "image/jpeg" | "image/svg+xml"; bytes: Uint8Array } | null;
+  accentColor: string | null;
+};
+
+/** What Core asks a renderer to print. */
+export type PhisBillingRenderInput = {
+  document: PhisBillingRenderDocument;
+  /** The document's `content.locale`: the language of the renderer's own words (headings, legal notes). */
+  locale: string;
+  /** The Site's IANA time zone, which every date on the document is printed in. */
+  timeZone: string;
+  branding: PhisBillingRenderBranding;
+  signal: AbortSignal;
+};
+
+/**
+ * A rendering. `body` is the whole file, at most `PHIS_BILLING_RENDER_MAX_BYTES`, starting with `%PDF-`;
+ * Core hashes and stores it as it arrived. `pages`, where given, is a positive whole number.
+ */
+export type PhisBillingRenderResult = {
+  contentType: "application/pdf";
+  body: Uint8Array;
+  pages?: number;
+};
+
+/**
+ * What Core hands the factory of `@phis/server/service/billing-renderer`, called with `(null, context)` per
+ * Site and call. A renderer needs no configuration, credential or capability of Core's.
+ */
+export type PhisBillingRendererServiceContext = {
+  /** The Add-on implementing the kind. */
+  providerId: string;
+  providerKey: string;
+  siteKey: string;
+};
+
+/**
+ * The interface of `@phis/server/service/billing-renderer`, version 1.
+ *
+ * Every call carries Core's deadline as an `AbortSignal` (probe 15 s, render 60 s), which an implementation
+ * honours. A `render` that throws, times out or answers something Core refuses leaves the document
+ * `pending` with the reason shown to staff (`PhisBillingDocument.rendering`), and Core asks again later; it
+ * is never voided for waiting. Core asks once per document while nothing went wrong, and never after the
+ * issuer attached a file of its own.
+ */
+export interface PhisBillingRendererV1 {
+  probe(input: { signal: AbortSignal }): Promise<PhisBillingRendererProbe>;
+  render(input: PhisBillingRenderInput): Promise<PhisBillingRenderResult>;
+}

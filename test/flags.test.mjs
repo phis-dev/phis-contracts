@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import * as payments from "../dist/payments.js";
 import * as billing from "../dist/billing.js";
+import * as billingRenderer from "../dist/billing-renderer.js";
 import * as entitlements from "../dist/entitlements.js";
 import {
   PHIS_ADDON_EVENTS,
@@ -38,6 +39,7 @@ const flagObjects = {
   PhisPaymentDocumentFeatureFlag: payments.PhisPaymentDocumentFeatureFlag,
   PhisBillingDocumentFlag: billing.PhisBillingDocumentFlag,
   PhisBillingNumberSeriesFlag: billing.PhisBillingNumberSeriesFlag,
+  PhisBillingRendererFlag: billingRenderer.PhisBillingRendererFlag,
   PhisEntitlementFlag: entitlements.PhisEntitlementFlag,
   PhisEntitlementStateFlag: entitlements.PhisEntitlementStateFlag,
   PhisEntitlementListFlag: entitlements.PhisEntitlementListFlag,

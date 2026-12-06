@@ -26,6 +26,11 @@
       "import": "./dist/billing.js",
       "default": "./dist/billing.js"
     },
+    "./billing-renderer": {
+      "types": "./dist/billing-renderer.d.ts",
+      "import": "./dist/billing-renderer.js",
+      "default": "./dist/billing-renderer.js"
+    },
     "./taxes": {
       "types": "./dist/taxes.d.ts",
       "import": "./dist/taxes.js",

@@ -266,6 +266,15 @@ export const PHIS_SERVICE_KINDS = {
    * settings, and every change a source proposes waits for a person's confirmation.
    */
   taxRates: "@phis/server/service/tax-rates",
+  /**
+   * Turning an issued billing document into its PDF: the invoice's layout, its QR bill, its legal notes.
+   *
+   * A kind because Core owns the document, its number and its file, and keeps no layout of its own; every
+   * issuer prints through the same renderer. Several may be installed at once; the operator selects the
+   * one a Site prints with (`phis billing renderer set`), and with none selected Core renders nothing. The
+   * interface is `PhisBillingRendererV1` in `@phis/contracts/billing-renderer`.
+   */
+  billingRenderer: "@phis/server/service/billing-renderer",
 } as const;
 
 export type PhisServiceKind =
@@ -299,6 +308,7 @@ export const PHIS_SERVICE_INTERFACE_VERSIONS: Readonly<Record<PhisServiceKind, n
   [PHIS_SERVICE_KINDS.identityProvider]: 1,
   [PHIS_SERVICE_KINDS.taxes]: 1,
   [PHIS_SERVICE_KINDS.taxRates]: 1,
+  [PHIS_SERVICE_KINDS.billingRenderer]: 1,
 };
 
 export const PHIS_SERVICE_INTERFACE_DIGESTS: Readonly<Record<PhisServiceKind, string>> = {
@@ -320,4 +330,6 @@ export const PHIS_SERVICE_INTERFACE_DIGESTS: Readonly<Record<PhisServiceKind, st
     "e0434a9f0db8a2928fe50381092b57482a30aad7e3acecced48eb0686749c541",
   [PHIS_SERVICE_KINDS.taxRates]:
     "66df0d11baf2398e47dae77f865b8e1995d4fa359f9dcf37e09e94e3a541e4d5",
+  [PHIS_SERVICE_KINDS.billingRenderer]:
+    "035421cf6e483a92baa30a2199737af34f3a646b3be66534d2f3618241be22ae",
 };

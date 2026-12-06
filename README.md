@@ -15,6 +15,7 @@ and change at different moments.
 @phis/contracts/addon                what phis and a separately shipped Add-on promise each other
 @phis/contracts/payments             the approved Payment consumer, Provider and merchant-profile types
 @phis/contracts/billing              the Site's billing documents: archived, issued and numbered by Core, read by their person and staff
+@phis/contracts/billing-renderer     the Add-on that prints a billing document as PDF for Core (service kind)
 @phis/contracts/taxes                a sale's tax through Core (taxes:v1), the tax service and the rate source an Add-on supplies
 @phis/contracts/access               the authorization vocabulary phis and @phis/ui both evaluate
 @phis/contracts/signals              the signal vocabulary and address grammar the UI declares in and phis validates
@@ -111,7 +112,9 @@ What it covers:
   without a Core delivery yet: an installed implementation signs nobody in until the server builds it.
   Taxes (`/taxes`: `PhisTaxProviderV1` computes, records and reverses for `taxes:v1`) and Tax Rates
   (`/taxes`: `PhisTaxRateSourceV1` states the countries and categories it covers, reports rates and offers
-  presets for the rate table Core keeps) are two kinds, which one Add-on may both supply. `PHIS_SERVICE_KINDS` names them
+  presets for the rate table Core keeps) are two kinds, which one Add-on may both supply. Billing Renderer
+  (`/billing-renderer`: `PhisBillingRendererV1` prints an issued billing document as PDF for Core) is
+  selected per Site by the operator. `PHIS_SERVICE_KINDS` names them
   and `PHIS_SERVICE_INTERFACE_DIGESTS` holds the digest of each kind's current interface; Core refuses an
   Add-on built against a different digest at install.
 - **Files on a row** -- `PhisAssetsCapabilityV1` (`assets:v1`). A client's file goes through `begin` and
@@ -331,7 +334,21 @@ recorded by the issuer as settlements (`recordSettlement`, `PhisBillingSettlemen
 amount; `list` filters by payment state, due and issue dates, number, corrected invoice and issuer. A
 reminder refers to its invoice (`content.reminder`: level, open amount) and charges only its own lines.
 `readFile` hands the issuer or the consumer the stored file without an acting user. Every sale is
-documented by a full invoice; there is no simplified invoice. Also re-exported by `/addon`.
+documented by a full invoice; there is no simplified invoice. An issuer attaches its own PDF
+(`file: "follows"`) or has Core render it (`file: "render"`) through the Site's billing renderer;
+`PhisBillingDocument.rendering` shows where that stands. Also re-exported by `/addon`.
+
+## `/billing-renderer`
+
+The service kind `@phis/server/service/billing-renderer` (`PhisBillingRendererV1`): a replaceable Add-on
+that prints an issued document as PDF, the same one for every issuer. `probe` states the formats, the
+locales and what it prints beyond text (`PhisBillingRendererFlag`: `SwissQrBill`, `EpcQr`, `PdfA`);
+`render` is handed the document as Core stores it (`PhisBillingRenderDocument`: kind, number, dates,
+issuer, content with seller, buyer, lines, taxes per taxability, payment instructions with the payment
+code, notes, a reminder's level, and the invoice a credit note or reminder refers to), the locale, the
+Site's time zone and its branding (logo bytes, accent colour), and answers the bytes, at most
+`PHIS_BILLING_RENDER_MAX_BYTES`. Stateless and without secrets; the operator selects which one a Site
+uses, and Core asks it in a retried task of its own. Also re-exported by `/addon`.
 
 ## `/packages`
 

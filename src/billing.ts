@@ -23,7 +23,9 @@ import type { PhisTaxability, PhisTaxTransactionId } from "./taxes.js";
  * change. Only the file (once), the status, the settlements (added, never changed), a write-off,
  * `creditedMinor`, `Credited` and `Detached` move, and `paymentState` follows from them. A correction is a
  * credit note, never an edit; cancelling an available invoice is a credit note of its remaining total.
- * Core does not render PDFs: an issuer renders its file after `issue` has given it its number.
+ * Core keeps no layout of its own: an issuer attaches its own file after `issue` has given it its number,
+ * or issues with `file: "render"` and Core has the file rendered by the Site's billing renderer, a
+ * replaceable Add-on (`@phis/server/service/billing-renderer`, `@phis/contracts/billing-renderer`).
  *
  * Every sale is documented by a full invoice: the buyer with name and address, the service and its date,
  * the rate and the tax per rate. There is no simplified invoice; a `receipt` or `confirmation` never
@@ -229,11 +231,35 @@ export type PhisBillingDocumentContent = {
   reminder: { level: number; openMinor: string } | null;
 };
 
+/**
+ * Core's rendering of a document issued with `file: "render"`.
+ *
+ * `pending`: not rendered yet. `error` is why the last attempt failed, in an operator's words and shown to
+ * staff (`null` before the first attempt); `nextAttemptAt` is when Core asks again. Core keeps asking and
+ * never voids the document for waiting; the issuer may still attach its own file or withdraw it.
+ * `rendered`: the stored file is the renderer's; `renderer` names the Add-on that rendered it.
+ * `skipped`: Core rendered nothing because the issuer attached its own file first or withdrew the document.
+ *
+ * It moves without `version` and without `billing-document.changed`, except where it becomes `rendered`:
+ * that is the document becoming `available`, which carries both.
+ */
+export type PhisBillingDocumentRendering = {
+  state: "pending" | "rendered" | "skipped";
+  /** The renderer Add-on whose file is stored; `null` unless `rendered`. */
+  renderer: string | null;
+  /** Attempts made so far. */
+  attempts: number;
+  error: string | null;
+  /** `null` unless `pending`. */
+  nextAttemptAt: string | null;
+};
+
 /** Bit flags of `PhisBillingDocument.flags`. */
 export const PhisBillingDocumentFlag = {
   /**
    * Never completed: its file did not follow (Core voids an issued document still `pending` after 24 hours,
-   * reason "not completed"), or its issuer withdrew it before it was available. Its number stays used.
+   * reason "not completed" -- never one Core is still rendering), or its issuer withdrew it before it was
+   * available. Its number stays used.
    */
   Voided: 1 << 0,
   /** Corrected in full by credit notes (`correctsId`); it stays as it was issued. */
@@ -292,8 +318,8 @@ export type PhisBillingDocument = {
   /** What the customer saw and paid in their local currency where the Provider converted; informational, `null` otherwise. */
   presentment: PhisPaymentMoney | null;
   /**
-   * `pending`: the record exists, its file is still to come (fetched from the Provider, or attached by the
-   * issuer). `available`: it can be opened. `voided`: never completed (`Voided`). `failed`: fetching it
+   * `pending`: the record exists, its file is still to come (fetched from the Provider, attached by the
+   * issuer, or rendered by Core). `available`: it can be opened. `voided`: never completed (`Voided`). `failed`: fetching it
    * from the Provider was given up after 14 days of retries.
    */
   status: "pending" | "available" | "voided" | "failed";
@@ -301,6 +327,8 @@ export type PhisBillingDocument = {
   file: { contentType: "application/pdf" | "text/html"; byteSize: number; sha256: string } | null;
   /** The structured content of an issued document; `null` for a Provider's, whose file is all there is. */
   content: PhisBillingDocumentContent | null;
+  /** Core's rendering of its file, for a document issued with `file: "render"`; `null` for every other. */
+  rendering: PhisBillingDocumentRendering | null;
   /**
    * Where a merchant's invoice's payment stands, derived by Core: `paidMinor` is the sum of `settlements`,
    * `at` the latest settlement's or the write-off's moment (the issue, while open). For a reminder it
@@ -381,8 +409,14 @@ export type PhisBillingDocumentIssueInput = {
    * where the Add-on issues on its own (a sale's event). Refused where it is not the acting user's.
    */
   issuedBy?: PhisEntitlementSubject | null;
-  /** `follows`: the PDF is attached next, once the number is known. `none`: no file; only for `receipt` and `confirmation`. */
-  file: "follows" | "none";
+  /**
+   * `follows`: the issuer attaches the PDF next, once the number is known. `render`: Core has the PDF rendered
+   * by the Site's billing renderer (`PhisBillingDocument.rendering`) -- refused (`invalid_state`) where the
+   * Site has none selected, or where its recorded probe does not print the document's `content.locale` or
+   * its payment code's scheme (`PhisBillingRendererProbe`); the issuer may still attach its own file while
+   * it is `pending`, and Core then renders nothing. `none`: no file; only for `receipt` and `confirmation`.
+   */
+  file: "follows" | "render" | "none";
 };
 
 export type PhisBillingNumberSeriesId = string;
@@ -505,7 +539,8 @@ export interface PhisBillingCapabilityV1 {
   /**
    * Writes the document and, for a numbered kind, allocates its number from the series in the same
    * transaction. From here its content never changes. With `file: "follows"` it is `pending` until
-   * `attachFile`; with `none` it is `available` at once. A credit note is refused where the credited
+   * `attachFile`; with `render` until Core has stored the rendered file (or the issuer attached its own);
+   * with `none` it is `available` at once. A credit note is refused where the credited
    * total would pass the corrected invoice's; one that reaches it sets `Credited` on the invoice.
    */
   issue(input: PhisBillingDocumentIssueInput): Promise<PhisBillingDocument>;
@@ -521,7 +556,11 @@ export interface PhisBillingCapabilityV1 {
     sha256: string;
     body: ReadableStream<Uint8Array>;
   } | null>;
-  /** The PDF of a `pending` issued document, once and by its issuer; Core checks size and digest while it stores it. Then `available`. */
+  /**
+   * The PDF of a `pending` issued document, once and by its issuer; Core checks size and digest while it
+   * stores it. Then `available`. Also of a document issued with `render` while Core has not stored a
+   * rendering: the issuer's own file wins, and Core renders nothing (`rendering.state` `skipped`).
+   */
   attachFile(input: {
     documentId: PhisBillingDocumentId;
     contentType: "application/pdf";
