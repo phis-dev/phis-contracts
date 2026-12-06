@@ -345,7 +345,10 @@ export type PhisBillingDocumentIssueInput = {
   series?: string;
   /** The issuer's own number, for `receipt` and `confirmation` only; unique per source. */
   number?: string;
-  /** The same key answers the document it issued before, and refuses other content (`idempotency_conflict`). */
+  /**
+   * The same key answers the document it issued before, and refuses other content (`idempotency_conflict`).
+   * A key taken from an external system is the bridge's business: derived, stable, never reused.
+   */
   idempotencyKey: string;
   label: string;
   /** Whose document it is; `null` for a guest's purchase. */
