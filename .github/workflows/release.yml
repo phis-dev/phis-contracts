@@ -10,7 +10,26 @@ permissions:
   id-token: write
 
 jobs:
+  # Node 26 is the line the release is built on; this proves the minimum `engines` states, 24.21.0.
+  node-minimum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+
+      - run: npm install
+
+      - run: npm run lint
+
+      - run: npm run typecheck
+
+      - run: npm test
+
   publish:
+    needs: node-minimum
     runs-on: ubuntu-latest
     # Holds the job until a reviewer releases it, and narrows which runs npm will
     # accept an OIDC token from. The name must match the trusted publisher on npmjs.com.
@@ -20,12 +39,11 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: '26.14.0'
           registry-url: https://registry.npmjs.org
 
-      # Trusted publishing needs npm 11.5.1 or newer; the npm bundled with Node trails it.
-      - name: Use an npm that can publish without a token
-        run: npm install -g npm@latest
+      - name: Set up npm for trusted publishing
+        run: npm install -g npm@12.2.3
 
       - name: Refuse a tag that disagrees with package.json
         run: |
