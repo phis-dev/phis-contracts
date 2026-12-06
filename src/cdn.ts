@@ -12,8 +12,8 @@
  * SHA-256, and Core fetches the bytes itself, from hosts the operator allowed, under a name no other
  * origin holds, and of a type the CDN serves (`PhisCdnPublishCapabilityV1`). An Add-on never streams a
  * release onto the public host, because a package that could would be a package that could plant one. The
- * one exception is small and generated: `put` takes bytes the Add-on made itself -- a signed manifest, a
- * snapshot of a feed -- up to `PHIS_CDN_PUT_MAX_BYTES`, under the same names, types and keys.
+ * one exception is small and generated: `put` takes bytes the Add-on made itself -- a signed JSON
+ * manifest -- up to `PHIS_CDN_PUT_MAX_BYTES`, under the same names, types and keys.
  *
  * A file's key is `<name>/<version>/<file>` and is its whole identity. A key is never written twice,
  * so a URL that delivered a file once delivers the same bytes for as long as it delivers anything.
@@ -326,8 +326,10 @@ export const PHIS_CDN_PUT_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
  * Bytes an Add-on made itself and asks Core to publish (`PhisCdnPublishCapabilityV1.put`): an immutable,
- * versioned copy of a signed model manifest, a snapshot of an appcast. For generated files, not for
- * releases: a model or a package is imported from where its build put it.
+ * versioned copy of a signed model manifest (JSON). For generated files, not for releases: a model or a
+ * package is imported from where its build put it. Not for an appcast or any other feed: the CDN refuses
+ * XML here as everywhere (`contentType`), and a feed changes, so the Add-on serves it live from a public
+ * hook of its own (`PhisAddonHandler` answers any `Response`).
  *
  * The key rules, the content types and the name rule are those of an import (`PhisCdnImportRequestV1`,
  * `PhisCdnImportRefusalV1`). Core computes the SHA-256 and the size; the Add-on states neither.
@@ -413,7 +415,7 @@ export type PhisCdnPublishCapabilityV1 = {
    *
    * Idempotent: the same key with the same bytes (the same SHA-256) answers `ok` with
    * `PhisCdnPublishResultFlags.Already` and stores nothing; other bytes are `key-taken`. A key is never
-   * written twice, so what changes -- the next manifest, today's appcast -- goes under a new version.
+   * written twice, so what changes -- the next manifest -- goes under a new version.
    */
   put(request: PhisCdnPutRequestV1): Promise<PhisCdnPutResultV1>;
 };

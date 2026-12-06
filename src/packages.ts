@@ -13,6 +13,13 @@
  * row, or as a detached document next to a file on the CDN -- and any mirror or cache may carry it without
  * touching integrity. Whoever installs or reads verifies it, never the listing.
  *
+ * **The signer holds its own key; Core does not sign these.** A publisher, a marketplace or a Releases
+ * Add-on keeps its Ed25519 private key itself (offline, or as its own secret) and produces
+ * `PhisSignatureV1` over `encodePhisSignedPayload`. Core only verifies. The Site's key behind
+ * `site-identity:v1` cannot stand in: it signs a different, domain-separated text
+ * (`encodePhisSiteIdentitySignedText`, tag `phis-site-identity:v1`, the calling Add-on's id and a purpose),
+ * so nothing it signs ever verifies as a `phis-signed:v1` payload, nor the other way round.
+ *
  * The algorithm is Ed25519 (`PhisSignatureAlgorithm`); a further one would be a new value, which breaks
  * nobody that refuses what it does not know.
  */

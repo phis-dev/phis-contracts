@@ -44,6 +44,10 @@
  * A verifier reads the Site's public key (handed over by the Add-on from `read()`), rebuilds the text with
  * the Add-on id it expects and the purpose it expects, and checks the Ed25519 signature over its bytes
  * (node: `crypto.verify(null, bytes, publicKey, signature)`).
+ *
+ * Not a signer for packages or manifests: a `phis-signed:v1` signature (`PhisSignatureV1`, packages.ts)
+ * covers another text and is made with the publisher's own key, never the Site's. The two tags keep the
+ * statements apart, so a Site signature cannot be passed off as a package signature.
  */
 
 import type { PhisSignatureAlgorithm } from "./packages.js";

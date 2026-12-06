@@ -177,7 +177,8 @@ export type PhisEntitlementDelivery = {
  * mode `invoice`, where it means past the due date of the period's invoice (a renewal invoice not yet due
  * is not overdue, whatever its `dueDays`). It never stands without `Entitled`.
  * `quantity` is the product's own: on a counted product the sum over the valid entries on the product
- * itself -- 0 when it is held through bundles only, since a bundle is never counted -- and null on one that
+ * itself, less those a valid entry of the same subject and source replaces (`grant`'s `replaces`) -- 0
+ * when it is held through bundles only, since a bundle is never counted -- and null on one that
  * does not count or when nobody is entitled; Core counts no use. So `Entitled` with `quantity` 0 is a
  * normal answer: the subject holds the counted product, through a bundle (`via` names it), and no seat
  * count comes with that. A supplier that needs one -- a licence's device places -- takes its own rule
@@ -406,6 +407,11 @@ export type PhisEntitlementsCapabilityV1 = {
      * old entry is not touched, and the source revokes it itself after the grant, as before. Refused where
      * this source has no entry by that product and reference, and where it names the entry being granted.
      * Absent: none. A repeated grant answers the first entry, whatever this says.
+     *
+     * On a counted product the old entry leaves the state's `quantity` sum as soon as the new one is valid,
+     * so the moment between this grant and the revoke never counts both; the old entry still holds its
+     * product until it is revoked or ends (`Entitled`, `until`). While the new entry is not valid -- not
+     * started yet, suspended, revoked -- the old one counts as before.
      */
     replaces?: PhisEntitlementReplaced;
   }): Promise<PhisEntitlement>;
