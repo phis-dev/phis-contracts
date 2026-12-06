@@ -36,6 +36,11 @@
       "import": "./dist/packages.js",
       "default": "./dist/packages.js"
     },
+    "./site-identity": {
+      "types": "./dist/site-identity.d.ts",
+      "import": "./dist/site-identity.js",
+      "default": "./dist/site-identity.js"
+    },
     "./references": {
       "types": "./dist/references.d.ts",
       "import": "./dist/references.js",

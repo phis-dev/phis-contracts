@@ -110,6 +110,14 @@ export const PHIS_CORE_CAPABILITIES = {
    * was; an Add-on requiring it is refused by a Core that does not deliver it yet.
    */
   taxes: "@phis/server/taxes:v1",
+  /**
+   * The Site's own Ed25519 key pair, held by Core (`site-identity.ts`, `PhisSiteIdentityCapabilityV1`):
+   * reading the Site's stable UUID and public key, and having Core sign a statement under the calling
+   * Add-on's id and a purpose -- what a paid Add-on proves its Site with to its vendor's licence server.
+   * A neutral helper: Core decides nothing about licences. Named here with the contracts release before the
+   * server release that delivers it, both rolled out together.
+   */
+  siteIdentity: "@phis/server/site-identity:v1",
 } as const;
 
 export type PhisCoreCapabilityId =

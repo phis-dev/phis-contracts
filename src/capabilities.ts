@@ -33,6 +33,7 @@ import type {
 import type { PhisDataCapabilityV1 } from "./queries.js";
 import type { PhisResourceLinksCapabilityV1 } from "./resource-links.js";
 import type { PhisSupportCapabilityV1 } from "./support.js";
+import type { PhisSiteIdentityCapabilityV1 } from "./site-identity.js";
 import type { PhisTaxesCapabilityV1 } from "./taxes.js";
 import type { PhisThreadsCapabilityV1 } from "./threads.js";
 import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts, PhisUsersCapabilityV1 } from "./users.js";
@@ -163,6 +164,11 @@ export type PhisAddonCapabilities = {
   billing?: PhisBillingCapabilityV1;
   /** Calculating, recording and reversing tax on the tax profiles this Add-on was granted; Core owns the ledger. */
   taxes?: PhisTaxesCapabilityV1;
+  /**
+   * The Site's stable UUID and public key, and signing a statement under this Add-on's id and a purpose with
+   * the Site's private key, which stays in Core. Never in an unverified hook.
+   */
+  siteIdentity?: PhisSiteIdentityCapabilityV1;
 };
 
 /**

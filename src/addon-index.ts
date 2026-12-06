@@ -15,6 +15,7 @@ export * from "./products.js";
 export * from "./queries.js";
 export * from "./resource-links.js";
 export * from "./schema.js";
+export * from "./site-identity.js";
 export * from "./support.js";
 export * from "./taxes.js";
 export * from "./threads.js";

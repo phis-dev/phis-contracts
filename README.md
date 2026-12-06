@@ -29,6 +29,7 @@ and change at different moments.
 @phis/contracts/site-groups          the membership levels of a Site group, as both ends count them
 @phis/contracts/user-state           the shapes a Module may keep a person's decisions in, and the key grammar
 @phis/contracts/packages             signed files (packages, manifests) and the package listing a source serves
+@phis/contracts/site-identity        the Site's own key pair (site-identity:v1): its stable UUID, public key and the text Core signs
 @phis/contracts/references           the Page reference grammar both sides derive and compare
 @phis/contracts/resource-links       the links from a Phi record into an Add-on's own system
 @phis/contracts/support              the Support ticket vocabulary
@@ -193,6 +194,17 @@ What it covers:
   an optional `sourceLocale`, the texts' language: absent, the manifest's `sourceLocale`; what staff typed
   states the Site's (`PhisAddonRequestContext.site.sourceLocale`).
 - **Taxes** -- `PhisTaxesCapabilityV1` (`taxes:v1`, `/taxes`), granted per tax profile.
+- **Site identity** -- `PhisSiteIdentityCapabilityV1` (`site-identity:v1`, `/site-identity`): one Ed25519
+  key pair per Site, held by Core, the private key never handed out. `read()` answers the Site's stable
+  `siteUuid`, the public key (base64url of the raw 32 bytes), its `kid` (first 16 hex digits of SHA-256
+  over the raw key) and, for `PHIS_SITE_IDENTITY_PREVIOUS_KEY_DAYS` after a rotation, the `previous` key.
+  `sign({ purpose, payload })` signs the four lines of `encodePhisSiteIdentitySignedText` --
+  `phis-site-identity:v1`, the calling Add-on's id (Core's, never an argument), the purpose
+  (`PHIS_SITE_IDENTITY_PURPOSE_PATTERN`) and base64url of SHA-256 over the payload (at most
+  `PHIS_SITE_IDENTITY_PAYLOAD_MAX_BYTES`), each ending in LF -- so a statement cannot be made in another
+  Add-on's name or for another purpose. A neutral helper for an Add-on that proves its Site to its vendor
+  (a licence bound to a Site survives a host move, a restore and a reinstall of the Add-on); Core decides
+  nothing about licences.
 - **Billing documents** -- `PhisBillingCapabilityV1` (`billing:v1`, `/billing`): an Add-on reads the
   documents of its own sales (`list` by `references`), and an Add-on its manifest declares as an issuer
   (`billing: { issues }`) and the Site's operator allowed as a source issues the merchant's own into Core:
