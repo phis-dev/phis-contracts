@@ -812,6 +812,8 @@ export type PhisPaymentSubscriptionChangeRequest = {
   graceDays?: number;
   /** Absent: the lead stays. Only under `payment-request` and `invoice`, refused under the other modes; 0 to 30, less than one period. */
   leadDays?: number;
+  /** Absent: the invoice term stays. Only under `invoice`, refused under the other modes; 0 to 90. */
+  dueDays?: number;
   /**
    * Charged once with the change; only with `now`. Absent or `null`: nothing. Under `stated` its pricing
    * names `calculationId: null`, as `recurring` does: Core calculates the change's due -- the new period, this
@@ -869,8 +871,10 @@ export type PhisPaymentSubscriptionChange = {
   interval: PhisPaymentInterval;
   recurring: PhisPaymentSubscriptionTerms;
   graceDays: number;
-  /** Under `payment-request` the lead from the change on; `null` under the other modes. */
+  /** Under `payment-request` and `invoice` the lead from the change on; `null` under the other modes. */
   leadDays: number | null;
+  /** Under `invoice` the invoice term from the change on; `null` under the other modes. */
+  dueDays: number | null;
   credit: PhisPaymentMoney;
   charge: PhisPaymentMoney;
   due: PhisPaymentMoney;
@@ -1189,7 +1193,8 @@ export interface PhisPaymentsCapabilityV1 {
    * The customer pays the open period on a checkout: for a subscription that is `past_due`, and under
    * `payment-request` also for a requested period while it is `active`. Under `automatic` the checkout
    * stores the method anew, and on capture the subscription is `active` again and charged to the new
-   * method; under `payment-request` nothing is stored. Only until the period's grace ends.
+   * method; under `payment-request` nothing is stored. Only until the period's grace ends. Under `invoice`
+   * refused (`invalid_state`): a period there is settled only by its invoice (`settlePeriodByDocument`).
    */
   settleSubscription(input: {
     subscriptionId: PhisPaymentSubscriptionId;
@@ -1240,6 +1245,11 @@ export interface PhisPaymentsCapabilityV1 {
    * subscription without `CancelAtPeriodEnd`, a pending change or an open period; in its currency, at its
    * profile and in its collection mode. Idempotent on `idempotencyKey`. Under the grant
    * `subscription-change`, and `create` for the payment of `due`.
+   *
+   * Under `invoice` no checkout is opened (`checkout` is ignored, the answer's `payment` is `null`): a `now`
+   * change takes effect at once, and the first period of the new term, costing `due`, is `open` and asked
+   * for by an invoice like any period -- linked as its `documentId`, its grace counting from that invoice's
+   * due date, settled by `settlePeriodByDocument`. A `now` change with nothing due needs no invoice.
    */
   changeSubscription(input: PhisPaymentSubscriptionChangeRequest & {
     reference: string;

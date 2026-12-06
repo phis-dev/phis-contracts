@@ -388,8 +388,9 @@ export const PhisMediaStorageProbeFlag = {
   Writable: 1 << 0,
   /**
    * A time-limited download address for the probe object (`createDownloadUrl`) was made and fetched back
-   * without credentials, with the asked content disposition. Without it Core never asks the Profile for
-   * one, and `signedDownloadUrl` answers `null` there.
+   * without credentials, with the asked content disposition. Declared only by a Provider that implements
+   * `createDownloadUrl`, which Core requires of it. Without it Core never asks the Profile for one, and
+   * `signedDownloadUrl` answers `null` there.
    */
   PresignedGet: 1 << 1,
 } as const;
@@ -539,10 +540,13 @@ export interface PhisMediaStorageAdapter {
    * and disposition, so the storage answers with those whatever the object's metadata says. Core asks only
    * a Profile whose probe set `PresignedGet`, and only for an object it knows to exist.
    *
-   * `null` where the Provider cannot presign -- the Local one, whose files only Core serves -- which is an
-   * answer and not a fault: the caller then streams the object through its own route.
+   * Present exactly when the Provider's probe declares `PresignedGet`: Core refuses a Provider at probe that
+   * declares the bit without the method, and never calls it on a Profile without the bit, where
+   * `signedDownloadUrl` answers `null` and the caller streams the object through its own route. A Provider
+   * that cannot presign -- the Local one, whose files only Core serves -- declares neither. `null` from a
+   * declaring Provider means the object is not there.
    */
-  createDownloadUrl(input: {
+  createDownloadUrl?(input: {
     storageKey: string;
     expiresAt: string;
     contentType: string;
