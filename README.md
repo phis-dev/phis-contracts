@@ -336,7 +336,13 @@ reminder refers to its invoice (`content.reminder`: level, open amount) and char
 `readFile` hands the issuer or the consumer the stored file without an acting user. Every sale is
 documented by a full invoice; there is no simplified invoice. An issuer attaches its own PDF
 (`file: "follows"`) or has Core render it (`file: "render"`) through the Site's billing renderer;
-`PhisBillingDocument.rendering` shows where that stands. Also re-exported by `/addon`.
+`PhisBillingDocument.rendering` shows where that stands; `preview` renders what a document would look
+like, marked as a preview and without a number, and records nothing. Core delivers every invoice, credit
+note and reminder (`PhisBillingDocument.delivery`: `email`, sent by Core, or `paper`, listed in Accounting
+"to print"); `issue` takes an optional `delivery` and the buyer's address entry (`buyerAddressId`), whose
+`PhisSiteAddressFlags.PaperDocuments` -- the buyer's wish for paper -- wins over every default. Core reminds
+of open invoices by itself (`PhisBillingDocumentFlag.IssuedByCore` on its reminders, `DunningEnded` on an
+invoice whose last level passed). Also re-exported by `/addon`.
 
 ## `/billing-renderer`
 
@@ -353,7 +359,9 @@ credit note or reminder refers to), the locale it formats in, its words in that 
 translated by the Site like every other text), the Site's time zone and its branding (the Theme's primary colour and its brand logo for light
 backgrounds as PNG or JPEG bytes, unless the operator overrides them), and answers the bytes, at most
 `PHIS_BILLING_RENDER_MAX_BYTES`. Stateless and without secrets; the operator selects which one a Site
-uses, and Core asks it in a retried task of its own. Also re-exported by `/addon`.
+uses, and Core asks it in a retried task of its own. A renderer declaring `PhisBillingRendererFlag.Preview`
+also renders previews (`PhisBillingRenderInputFlag.Preview`: no number, marked as a preview on every page,
+never stored). Also re-exported by `/addon`.
 
 ## `/packages`
 

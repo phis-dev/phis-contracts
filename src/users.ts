@@ -81,6 +81,15 @@ export const PhisSiteAddressFlags = {
   Superseded: 1 << 4,
   /** The person removed it while a record still points at it; it is gone from their account and every proposal. */
   Removed: 1 << 5,
+  /**
+   * The person wants the billing documents made out to this address -- invoices, reminders, credit notes --
+   * on paper, by post, not by e-mail. Their wish, and it wins over every default: the kind of goods an
+   * issuer sells, the Site's setting, a reminder level's setting (`PhisBillingDocumentIssueInput.delivery`).
+   * Only a person issuing a document by hand may choose otherwise for that one document, with the wish in
+   * view. Changing it is a new version of the address like every change (`createAddress` with `replaces`):
+   * an entry that differs from the current one only in this bit is not the same entry.
+   */
+  PaperDocuments: 1 << 6,
 } as const;
 
 /**

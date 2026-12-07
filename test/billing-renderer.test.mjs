@@ -20,7 +20,8 @@ test("a rendering is bounded at 10 MiB and a logo at 1 MiB", () => {
 });
 
 test("what a renderer prints beyond text is a bit each", () => {
-  assert.deepEqual(renderer.PhisBillingRendererFlag, { SwissQrBill: 1, EpcQr: 2, PdfA: 4 });
+  assert.deepEqual(renderer.PhisBillingRendererFlag, { SwissQrBill: 1, EpcQr: 2, PdfA: 4, Preview: 8 });
+  assert.deepEqual(renderer.PhisBillingRenderInputFlag, { Preview: 1 });
 });
 
 test("a renderer declares at most 200 words, keys of 64 and words of 1000 characters, recorded as a billing document's", () => {

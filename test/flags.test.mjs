@@ -6,6 +6,7 @@ import * as payments from "../dist/payments.js";
 import * as billing from "../dist/billing.js";
 import * as billingRenderer from "../dist/billing-renderer.js";
 import * as entitlements from "../dist/entitlements.js";
+import * as users from "../dist/users.js";
 import {
   PHIS_ADDON_EVENTS,
   PHIS_CORE_CAPABILITIES,
@@ -40,6 +41,8 @@ const flagObjects = {
   PhisBillingDocumentFlag: billing.PhisBillingDocumentFlag,
   PhisBillingNumberSeriesFlag: billing.PhisBillingNumberSeriesFlag,
   PhisBillingRendererFlag: billingRenderer.PhisBillingRendererFlag,
+  PhisBillingRenderInputFlag: billingRenderer.PhisBillingRenderInputFlag,
+  PhisSiteAddressFlags: users.PhisSiteAddressFlags,
   PhisEntitlementFlag: entitlements.PhisEntitlementFlag,
   PhisEntitlementStateFlag: entitlements.PhisEntitlementStateFlag,
   PhisEntitlementListFlag: entitlements.PhisEntitlementListFlag,
@@ -135,4 +138,14 @@ test("the 0.11 limits are stated", () => {
   assert.equal(addonIndex.PHIS_SIGNED_DOWNLOAD_MIN_SECONDS, 60);
   assert.equal(addonIndex.PHIS_SIGNED_DOWNLOAD_MAX_SECONDS, 3600);
   assert.equal(addonIndex.PHIS_PACKAGE_LISTING_VERSION, 1, "/addon re-exports /packages");
+});
+
+test("0.11.1 adds its bits where the design names them", () => {
+  assert.equal(users.PhisSiteAddressFlags.PaperDocuments, 64);
+  assert.equal(billing.PhisBillingDocumentFlag.IssuedByCore, 8);
+  assert.equal(billing.PhisBillingDocumentFlag.DunningEnded, 16);
+  assert.equal(billingRenderer.PhisBillingRendererFlag.Preview, 8);
+  assert.equal(billingRenderer.PhisBillingRenderInputFlag.Preview, 1);
+  assert.equal(addonIndex.PhisSiteAddressFlags, users.PhisSiteAddressFlags, "/addon re-exports /users");
+  assert.equal(addonIndex.PhisBillingRenderInputFlag, billingRenderer.PhisBillingRenderInputFlag, "/addon re-exports /billing-renderer");
 });

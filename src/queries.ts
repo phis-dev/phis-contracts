@@ -333,21 +333,66 @@ export type PhisAddonSelectQueryDescriptor = PhisAddonQueryAuthority & {
 };
 
 /**
+ * Whose row an insert writes: the caller's, which is the default, or a person the caller names.
+ *
+ * Staff act for a customer. An accountant who takes an order by telephone writes a row that is the
+ * customer's -- the customer reads it as their own, cancels it as their own -- and with the owner always
+ * the caller it would be the accountant's: the customer could not see it, and the accountant would own
+ * an order they never placed. Reading it back by some other key under the Add-on's own authority is the
+ * ownership rule rewritten in a handler, which is the thing `ownerScoped` exists to keep out of handlers.
+ *
+ * It is a hand-over of a row to somebody else, and it is guarded twice so that writing it down feels like
+ * declaring one:
+ * - `ownerParameter` names a declared `text` parameter, neither nullable nor a list, carrying the subject
+ *   of the person the row is for (`PhisEntitlementSubject`: the reference the Add-on keeps of a person, as
+ *   `subjectForUser` gives it). Core resolves it on this Site, and refuses the insert where it names
+ *   nobody, or somebody who is not an enabled member of this Site -- as it refuses a group the caller does
+ *   not stand in;
+ * - `ownerRole` names a role this Add-on's manifest declares, which the caller must hold for the insert to
+ *   run at all, asked as `requiresRole` is (an implied or included role counts). There is no form without
+ *   it: the role is the Add-on's statement of who may act for others, and an insert anyone could aim at
+ *   anyone would be the `actor` rule undone.
+ *
+ * What still holds:
+ * - only the caller's authority: not combined with `authority: "addon"`, under which no role is asked; a
+ *   job, an event handler and a verified hook have no caller and hold no role, so they are refused;
+ * - `actor` still names the caller, and so does everything Core records of the write. The row changes
+ *   hands; who acted does not;
+ * - only on an `ownerScoped` table, which has an owner to name;
+ * - `requiresRole` and `groupParameter` apply as on any insert, the group being one the caller stands in;
+ * - the row is the named person's from then on, judged by the ladder like every other: the caller reaches
+ *   it again only through a query that says how (`alsoAllowedByRole`, or the Add-on's own authority);
+ * - `phis addon check` and the installation list every query that states it, as they list `authority:
+ *   "addon"`.
+ */
+type PhisAddonInsertOwner =
+  | { ownerParameter?: never; ownerRole?: never }
+  | {
+      /** The declared parameter carrying the subject of the person the row is for. */
+      ownerParameter: string;
+      /** The role of this Add-on the caller must hold to name the owner. */
+      ownerRole: string;
+      authority?: "caller";
+    };
+
+/**
  * Adding a row.
  *
  * The scope columns are absent by construction: `siteScoped`, `groupScoped` and `ownerScoped` mean Core
  * writes them, so there is nowhere here to name one. Core fills the Site and the actor from the bound
  * context; the group comes from a declared parameter because a row can belong to any group the actor is
- * in, and Core refuses one they are not.
+ * in, and Core refuses one they are not. The owner is the actor, unless the query names another person and
+ * the role that may (`ownerParameter`, `ownerRole`).
  */
-export type PhisAddonInsertQueryDescriptor = PhisAddonQueryAuthority & {
-  kind: "insert";
-  name: string;
-  table: string;
-  values: PhisAddonQueryAssignment[];
-  /** Names the parameter carrying the group id, and is required for a group-scoped table. */
-  groupParameter?: string;
-};
+export type PhisAddonInsertQueryDescriptor = PhisAddonQueryAuthority &
+  PhisAddonInsertOwner & {
+    kind: "insert";
+    name: string;
+    table: string;
+    values: PhisAddonQueryAssignment[];
+    /** Names the parameter carrying the group id, and is required for a group-scoped table. */
+    groupParameter?: string;
+  };
 
 /**
  * Changing or removing exactly one row, addressed by its primary key.

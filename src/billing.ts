@@ -21,8 +21,9 @@ import type { PhisTaxability, PhisTaxTransactionId } from "./taxes.js";
  *
  * A document is immutable once issued: kind, number, issuer, content, subject, reference and links never
  * change. Only the file (once), the status, the settlements (added, never changed), a write-off,
- * `creditedMinor`, `Credited` and `Detached` move, and `paymentState` follows from them. A correction is a
- * credit note, never an edit; cancelling an available invoice is a credit note of its remaining total.
+ * `creditedMinor`, `Credited`, `Detached`, `DunningEnded` and the delivery (until it went out) move, and
+ * `paymentState` follows from them. A correction is a credit note, never an edit; cancelling an available
+ * invoice is a credit note of its remaining total.
  * Core keeps no layout of its own: an issuer attaches its own file after `issue` has given it its number,
  * or issues with `file: "render"` and Core has the file rendered by the Site's billing renderer, a
  * replaceable Add-on (`@phis/server/service/billing-renderer`, `@phis/contracts/billing-renderer`).
@@ -30,6 +31,21 @@ import type { PhisTaxability, PhisTaxTransactionId } from "./taxes.js";
  * Every sale is documented by a full invoice: the buyer with name and address, the service and its date,
  * the rate and the tax per rate. There is no simplified invoice; a `receipt` or `confirmation` never
  * stands in for one.
+ *
+ * **Delivery is Core's.** Every invoice, credit note and reminder states how it reaches its buyer
+ * (`PhisBillingDocument.delivery`): by `email`, which Core sends itself once the document is available, or
+ * on `paper`, which Accounting lists "to print" until staff mark it printed. The issuer sends no mail of its
+ * own about a document Core delivers. The buyer's wish at their address (`PhisSiteAddressFlags.PaperDocuments`)
+ * wins over every default (`PhisBillingDocumentIssueInput.delivery`).
+ *
+ * **Dunning is Core's.** Core reminds of every open invoice of every issuer by itself, level by level as the
+ * Site's settings say (Accounting > Billing settings: the levels, the period after each, a fee per level,
+ * an interest rate -- each entered by staff, nothing charged that nobody entered). Each reminder is a
+ * `reminder` document Core issues on the merchant's behalf (`PhisBillingDocumentFlag.IssuedByCore`), with
+ * the invoice's issuer, source, consumer, subject and reference; Core counts the levels of every reminder of
+ * the invoice (`correctsId`), whoever issued it. After the last level's period has passed with the invoice
+ * still open, Core reminds no more and marks the invoice to be handled by staff
+ * (`PhisBillingDocumentFlag.DunningEnded`).
  *
  * Who reads what (Core checks it for the acting user, by the Site role and never by the broader Site
  * access `accounting`, which also includes Maintainers):
@@ -58,7 +74,8 @@ export type PhisBillingDocumentId = string;
  * five. `confirmation` is a seller's confirmation of what was paid, never a tax invoice. A `reminder` is
  * not an invoice either: it refers to one invoice (`correctsId`), states its open amount and a new due date
  * (`content.reminder`, `content.payment`), and its own lines are only what the reminder itself charges --
- * a reminder fee, interest -- each with its own taxability.
+ * a reminder fee, interest -- each with its own taxability. Core's dunning issues them by itself
+ * (`PhisBillingDocumentFlag.IssuedByCore`); an Add-on allowed to issue `reminder` still may.
  */
 export type PhisBillingDocumentKind = "invoice" | "credit-note" | "reminder" | "receipt" | "confirmation";
 
@@ -266,7 +283,40 @@ export const PhisBillingDocumentFlag = {
   Credited: 1 << 1,
   /** Its person asked to be deleted: `subject` is gone; kept for the retention period and listed in nobody's own space. */
   Detached: 1 << 2,
+  /**
+   * A reminder Core issued by itself on the merchant's behalf (its dunning), not its source Add-on: `source`,
+   * `consumerAddonId`, `subject` and `reference` are those of the invoice it refers to, so it reaches the
+   * same Add-ons' events and lists, and `issuedBy` is `null`. Its own lines (a fee, interest) are settled,
+   * written off or voided by staff in Accounting only, never by an Add-on.
+   */
+  IssuedByCore: 1 << 3,
+  /**
+   * An invoice whose dunning is over: the period of Core's last reminder level passed while it was still
+   * open. Core reminds of it no more, and Accounting lists it to be handled -- a write-off, a credit note, a
+   * collection agency. Never cleared; whether it is still open is `paymentState`'s to say.
+   */
+  DunningEnded: 1 << 4,
 } as const;
+
+/**
+ * How a document reaches its buyer. `email`: Core sends it to the subject's primary e-mail address once it
+ * is available. `paper`: printed and posted (or packed with the goods) by staff from Accounting's list "to
+ * print"; registered post is paper too. The list may grow in a minor release; a consumer treats a value it
+ * does not know as unsupported and does not fail.
+ */
+export type PhisBillingDeliveryChannel = "email" | "paper";
+
+/**
+ * How a document was or is to be delivered (`PhisBillingDocument.delivery`). `at` is when it went out: for
+ * `email` when Core handed the mail over, for `paper` when staff marked it printed; `null` while it is still
+ * to be sent or printed -- what Accounting's list "to print" shows; Core's dunning issues no next level
+ * while the previous reminder has not gone out. `channel` is fixed once `at` is set; before that only
+ * staff in Accounting change it (a document still to print sent by e-mail instead).
+ */
+export type PhisBillingDocumentDelivery = {
+  channel: PhisBillingDeliveryChannel;
+  at: string | null;
+};
 
 /**
  * Where a merchant document's payment stands, as Core derives it from its settlements and a write-off:
@@ -364,6 +414,14 @@ export type PhisBillingDocument = {
   issuedBy: PhisEntitlementSubject | null;
   /** Until when Core keeps it; then the file and the record go. */
   retainUntil: string;
+  /**
+   * How it reaches its buyer, for an invoice, a credit note or a reminder of the merchant's
+   * (`PhisBillingDocumentIssueInput.delivery`); `null` for a receipt, a confirmation, a Provider's document,
+   * and one Core does not deliver -- a guest's that its issuer delivers itself, or one issued before Core
+   * delivered documents. Core always answers it, `null` included; optional in the type only so code written
+   * against 0.11.0 that builds documents (a test's fake Core) keeps compiling.
+   */
+  delivery?: PhisBillingDocumentDelivery | null;
   /** `PhisBillingDocumentFlag`. */
   flags: number;
   createdAt: string;
@@ -426,6 +484,52 @@ export type PhisBillingDocumentIssueInput = {
    * document without a payment state. Its idempotency key is derived from `idempotencyKey`; absent: nothing settled.
    */
   settlement?: Omit<PhisBillingSettlement, "recordedAt"> | null;
+  /**
+   * The entry of the Site's address book (`users:v1`, `PhisSiteAddress.id`) the buyer is addressed at, as
+   * `content.buyer` prints it: the subject's own entry, or a guest's for a document without a subject;
+   * refused (`invalid_input`) otherwise. Core reads the buyer's wish from it (`PaperDocuments`) and keeps it
+   * with the document, so its reminders follow the address's current version. Absent or `null`: for a
+   * credit note or a reminder the invoice's, else none, and no wish is read.
+   */
+  buyerAddressId?: number | null;
+  /**
+   * How the document reaches its buyer (`PhisBillingDocument.delivery`); only for `invoice`, `credit-note`
+   * and `reminder`, refused (`invalid_input`) for the others, and `email` refused for a document without a
+   * subject.
+   *
+   * Absent or `null`, Core decides, in this order:
+   *
+   * 1. `paper` where the address `buyerAddressId` names carries `PhisSiteAddressFlags.PaperDocuments` -- the
+   *    buyer's wish wins over every default;
+   * 2. for a reminder Core issues, the Site's setting for its level, where one is set ("the last reminder
+   *    always on paper");
+   * 3. for a credit note or a reminder, the channel of the invoice it refers to, where it has one;
+   * 4. the Site's setting (Accounting > Billing settings), `email` unless changed;
+   * 5. a document without a subject that is not `paper` by then is `null`: Core does not deliver it, and the
+   *    issuer delivers it itself (a guest's, whose e-mail address only the issuer holds).
+   *
+   * Given, it is the issuer's default -- what an issuer knows and Core does not, such as the kind of goods
+   * (`paper` for an order of physical goods, packed with them; `email` for software, licences, downloads) --
+   * and the buyer's wish still wins: Core takes `paper` wherever the address carries `PaperDocuments`.
+   * Only a person issuing by hand (`issuedBy`), who chose it for this document with the wish in view, is
+   * taken as given.
+   */
+  delivery?: PhisBillingDeliveryChannel | null;
+};
+
+/**
+ * What `preview` takes: what `issue` would, without what only an issued document has -- its idempotency
+ * key, its file, the issuer's own number of a receipt or confirmation.
+ */
+export type PhisBillingDocumentPreviewInput = Omit<PhisBillingDocumentIssueInput, "idempotencyKey" | "file" | "number">;
+
+/** A document rendered as a preview (`preview`): the whole file, at most `PHIS_BILLING_RENDER_MAX_BYTES`. */
+export type PhisBillingDocumentPreview = {
+  contentType: "application/pdf";
+  byteSize: number;
+  /** Where the renderer said; `null` otherwise. */
+  pages: number | null;
+  body: Uint8Array;
 };
 
 export type PhisBillingNumberSeriesId = string;
@@ -472,7 +576,10 @@ export type PhisBillingNumberSeries = {
   template: string;
   reset: PhisBillingNumberSeriesReset;
   kinds: readonly PhisBillingNumberedDocumentKind[];
-  /** The Add-ons that may number from it. */
+  /**
+   * The Add-ons that may number from it. Core's dunning numbers its reminders from the series the Site's
+   * dunning settings name, whatever this says.
+   */
   sources: readonly string[];
   /** The number the next `issue` would get now; a preview, nothing is reserved. */
   next: string;
@@ -554,6 +661,21 @@ export interface PhisBillingCapabilityV1 {
    */
   issue(input: PhisBillingDocumentIssueInput): Promise<PhisBillingDocument>;
   /**
+   * The PDF a document would have if it were issued now, rendered by the Site's billing renderer and marked
+   * as a preview on every page, without a number (`PhisBillingRenderInputFlag.Preview`): what staff check
+   * before they issue. Nothing is recorded -- no document, no number taken or reserved, no event, no file
+   * kept -- so asking again is harmless, and the bytes are the caller's to show, never a document to send.
+   *
+   * By the same caller and the same checks as `issue` (an allowed source for the kind, a series that names
+   * it, `issuedBy` the acting user's, the payment code's scheme against the renderer's probe), except one:
+   * a preview comes before the tax is recorded, so `taxTransactionId` is not required; the taxes printed are
+   * the issuer's statement (from `taxes.calculate`), and where a transaction is given it is checked as at
+   * issue. Refused (`invalid_state`) where the Site has no renderer selected or its recorded probe does not
+   * declare `PhisBillingRendererFlag.Preview`; a renderer that fails or runs past its deadline refuses the
+   * call, and nothing is retried.
+   */
+  preview(input: PhisBillingDocumentPreviewInput): Promise<PhisBillingDocumentPreview>;
+  /**
    * The stored file of an `available` document, as a stream, for the Add-on that issued it or whose sale it
    * documents (`consumerAddonId`) -- without an acting user, so a job resends it or attaches it to a mail.
    * The bytes are the file as stored, never a fresh rendering. `null` where there is none this caller may
@@ -580,7 +702,8 @@ export interface PhisBillingCapabilityV1 {
   /**
    * Withdraws an issued document that is still `pending` (never shown to anybody), by its issuer: `voided`,
    * its number stays used and listed for staff with the reason. An `available` document is never
-   * withdrawn; it is corrected or cancelled by a credit note of its remaining total.
+   * withdrawn; it is corrected or cancelled by a credit note of its remaining total. Never a reminder Core
+   * issued (`IssuedByCore`): that one is staff's in Accounting.
    */
   void(input: { documentId: PhisBillingDocumentId; reason: string }): Promise<PhisBillingDocument>;
   /**
@@ -590,7 +713,8 @@ export interface PhisBillingCapabilityV1 {
    * where the settlements would pass the open amount (`total - creditedMinor`), on a written-off document,
    * past `PHIS_BILLING_SETTLEMENTS_MAX`, and with `recordedBy` that is not the acting user's subject. Emits
    * `billing-document.changed`. Settling a subscription's period by its invoice is
-   * `payments:v1` `settlePeriodByDocument`, once the invoice is `paid`.
+   * `payments:v1` `settlePeriodByDocument`, once the invoice is `paid`. A reminder Core issued
+   * (`IssuedByCore`) is settled by staff in Accounting only.
    */
   recordSettlement(input: {
     documentId: PhisBillingDocumentId;
@@ -601,7 +725,8 @@ export interface PhisBillingCapabilityV1 {
    * Writes off what is still open of a merchant document that has a payment state, by its issuer only:
    * `paymentState` becomes `written-off` and nothing is open any more. Core reverses no tax: an issuer whose
    * settings reduce the tax for a bad debt calls `taxes.reverse` itself. Refused on a document that is
-   * `paid` or written off already. Emits `billing-document.changed`.
+   * `paid` or written off already, and on a reminder Core issued (`IssuedByCore`, staff's in Accounting).
+   * Emits `billing-document.changed`.
    */
   writeOff(input: {
     documentId: PhisBillingDocumentId;
@@ -628,8 +753,10 @@ export type PhisAddonBillingDescriptor = {
 
 /**
  * Core's event when a document was issued, became available, was voided, credited, a settlement was
- * recorded or it was written off, or fetching it was given up. It carries no state -- a handler reads the document -- and reaches
- * the document's source Add-on and, where different, its consumer Add-on.
+ * recorded or it was written off, it went out (`delivery.at`), its dunning ended (`DunningEnded`), or
+ * fetching it was given up. It carries no state -- a handler reads the document -- and reaches the
+ * document's source Add-on and, where different, its consumer Add-on; a reminder Core issued reaches those
+ * of its invoice.
  */
 export type PhisBillingDocumentChangedEventFacts = {
   event: "billing-document.changed";

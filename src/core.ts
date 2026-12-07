@@ -157,7 +157,7 @@ export const PHIS_ADDON_EVENTS = {
   userRegistered: "user.registered",
   /** Which groups of a person's data changed, never their values; the handler reads them through `users:v1`. */
   userChanged: "user.changed",
-  /** A billing document was issued, became available, was voided, credited, its payment state changed, or fetching it was given up; the handler reads it. */
+  /** A billing document was issued, became available, was voided, credited, its payment state changed, it went out, its dunning ended, or fetching it was given up; the handler reads it. */
   billingDocumentChanged: "billing-document.changed",
 } as const;
 

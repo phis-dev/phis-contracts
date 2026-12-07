@@ -44,6 +44,26 @@ export const PhisBillingRendererFlag = {
   EpcQr: 1 << 1,
   /** Answers PDF/A (archival PDF). Shown to the operator; Core requires nothing of it. */
   PdfA: 1 << 2,
+  /**
+   * Renders a preview (`PhisBillingRenderInputFlag.Preview`): marked as such on every page, without a
+   * number. Core asks only a renderer declaring it for one (`billing:v1` `preview`): a renderer that does not
+   * know the marker would print a preview as a document that looks issued.
+   */
+  Preview: 1 << 3,
+} as const;
+
+/**
+ * Bit flags of `PhisBillingRenderInput.flags`: what Core asks beyond printing the document.
+ */
+export const PhisBillingRenderInputFlag = {
+  /**
+   * The document is not issued and never will be from this rendering (`billing:v1` `preview`): `number` is
+   * `null`, nothing is recorded, and the answer is shown to staff and discarded. The renderer marks it as a
+   * preview on every page, plainly and in its own words (`texts`, so the Site translates them), prints no
+   * number nor a placeholder for one, and prints everything else as it would for the issued document --
+   * the payment part included, so it can be checked.
+   */
+  Preview: 1 << 0,
 } as const;
 
 /** The stored context of a renderer's words is `<addonId>: ` followed by this (`translations:v1`, TRANSLATIONS.md). */
@@ -124,6 +144,10 @@ export type PhisBillingRendererProbe = {
  * The document as Core stores it, as a renderer is handed it: what an issued document says and nothing of
  * its person, its payment state or its storage. Dates are instants (ISO 8601); a renderer prints them in
  * `PhisBillingRenderInput.timeZone`.
+ *
+ * For a preview (`PhisBillingRenderInputFlag.Preview`) it is the document as `issue` would store it now:
+ * `id` names no stored document, `number` is `null`, `issuedAt` is the given or the present moment, and
+ * `paymentState` is what it would be at issue.
  */
 export type PhisBillingRenderDocument = Pick<
   PhisBillingDocument,
@@ -203,6 +227,11 @@ export type PhisBillingRenderInput = {
   /** The Site's IANA time zone, which every date on the document is printed in. */
   timeZone: string;
   branding: PhisBillingRenderBranding;
+  /**
+   * `PhisBillingRenderInputFlag`; absent or 0 for a document Core stores. Core sets `Preview` only for a
+   * renderer whose probe declares `PhisBillingRendererFlag.Preview`.
+   */
+  flags?: number;
   signal: AbortSignal;
 };
 
@@ -234,7 +263,8 @@ export type PhisBillingRendererServiceContext = {
  * honours. A `render` that throws, times out or answers something Core refuses leaves the document
  * `pending` with the reason shown to staff (`PhisBillingDocument.rendering`), and Core asks again later; it
  * is never voided for waiting. Core asks once per document while nothing went wrong, and never after the
- * issuer attached a file of its own.
+ * issuer attached a file of its own. A preview (`PhisBillingRenderInputFlag.Preview`) is asked once per
+ * `billing:v1` `preview` call, not retried, and its answer is never stored.
  */
 export interface PhisBillingRendererV1 {
   probe(input: { signal: AbortSignal }): Promise<PhisBillingRendererProbe>;
