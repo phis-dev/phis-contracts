@@ -13,6 +13,8 @@
  * wrong or wants a Core service.
  */
 
+import type { PhisDutyCondition, PhisLevelRequirement } from "./levels.js";
+
 /**
  * What a declared parameter holds. Narrower than the column vocabulary: these travel as values.
  *
@@ -199,58 +201,61 @@ export type PhisAddonQueryIncrement = {
  * loudly. The same holds for every column of every one of `orderings`.
  */
 /**
- * A role the acting user must hold for this query to run at all.
+ * What the acting user must hold for this query to run at all, and what may stand in for a row's own
+ * authority.
  *
- * The one thing Core does with an Add-on's role vocabulary, and it is deliberately the smallest thing
- * that is useful: it compares a name against what is stored. Core does not learn that `curator` may
- * moderate -- that meaning stays here, as the pairing of a role with a query, which is the Add-on's own
- * statement about its own vocabulary.
+ * The one thing Core does with an Add-on's ladder in a query, and deliberately the smallest thing that is
+ * useful: it compares the caller's level and duties with the conditions. Core does not learn that an
+ * Editor may moderate -- that meaning stays here, as the pairing of a requirement with a query.
  *
  * It is what makes a table nobody owns writable. Without an owner and without a group, Core has no way
  * to judge a row and answers no to every update and delete -- correct for a row that should belong to
  * somebody, wrong for a catalogue, a rate table, or a moderation note, which belong to the Add-on. A
- * declared role is the missing authority, and being declared is what makes it unforgettable: the check
- * is in the descriptor rather than at the top of a handler, where it is one refactor from gone.
+ * declared requirement is the missing authority, and being declared is what makes it unforgettable: the
+ * check is in the descriptor rather than at the top of a handler, where it is one refactor from gone.
  *
- * On a table that is owned or grouped it narrows rather than replaces: both the role and the ladder
- * have to be satisfied.
+ * No Area here: a query runs for routes of several Areas, and from jobs and hooks that have none. The
+ * route names the Area; the query names only what the person must hold. Where nobody acts -- a job, an
+ * event handler, a verified hook -- neither field is asked and the query runs under the Add-on's own
+ * authority, as it always did.
  */
-type PhisAddonRoleGuarded = {
-  /** Names a role this Add-on's manifest declares. Absent means the query needs none. */
-  requiresRole?: string;
+type PhisAddonLevelGuarded = {
   /**
-   * A role that stands in for the row's own authority, where the ladder alone would say no.
-   *
-   * The other direction, and the one moderation needs. `requiresRole` narrows: it asks for the role on
-   * top of the ladder, and on an owned table that means role *and* owner -- which nobody moderating a
-   * stranger's row can ever be. This one widens: the row is judged first, and a caller the ladder turned
-   * down is let through on the role instead. The owner keeps reaching their own row without any role at
-   * all.
-   *
-   * It is a bypass, and it is named so that writing it down feels like declaring one. An Add-on that
-   * hands a role the run of a table is making a real statement about that role, and it should be visible
-   * in the descriptor rather than inferred from the absence of something.
-   *
-   * Only on `update` and `delete`, which are the only places a row is judged, and only on a table that
-   * has authority to bypass. Not combined with `requiresRole`: a query needing both a narrowing and a
-   * widening role is two queries wearing one name.
+   * Narrows: the caller must meet this requirement (any one condition) for the query to run at all.
+   * Absent means the query asks for none. On a table that is owned or grouped both the requirement and
+   * the row-level ladder have to be satisfied.
    */
-  alsoAllowedByRole?: string;
+  requires?: PhisLevelRequirement;
+  /**
+   * Widens: a requirement that stands in for the row's own authority, where the row-level ladder alone
+   * would say no.
+   *
+   * `requires` narrows, and on an owned table that means requirement *and* owner -- which nobody
+   * moderating a stranger's row can ever be. This one widens: the row is judged first, and a caller the
+   * ladder turned down is let through on the requirement instead. The owner keeps reaching their own row
+   * without any level at all.
+   *
+   * It is a bypass, and it is named so that writing it down feels like declaring one. Only on `update`
+   * and `delete`, which are the only places a row is judged, and only on a table that has authority to
+   * bypass. Not combined with `requires`: a query needing both a narrowing and a widening requirement is
+   * two queries wearing one name.
+   */
+  alsoAllowedBy?: PhisLevelRequirement;
 };
 
 /**
  * Whose authority a query runs under: the caller's, which is the default, or the Add-on's own.
  *
  * Core knows two kinds of authority over an Add-on's rows. The caller's is the ladder on an owned or
- * grouped row and a declared role everywhere else. The Add-on's own is what a job, an event handler and a
+ * grouped row and a declared requirement everywhere else. The Add-on's own is what a job, an event handler and a
  * verified hook write under, where nobody is calling. What neither covers is the case between them: a
- * guest, or a customer holding no role, sets off a write that only the Add-on may make in their name.
+ * guest, or a customer holding no level, sets off a write that only the Add-on may make in their name.
  */
 type PhisAddonQueryAuthority =
-  | (PhisAddonRoleGuarded & {
+  | (PhisAddonLevelGuarded & {
       /**
        * The caller's authority, and what an absent `authority` means. The ladder judges an owned or
-       * grouped row, the group an insert names must be one the caller stands in, and a role guard asks
+       * grouped row, the group an insert names must be one the caller stands in, and a requirement asks
        * the caller.
        */
       authority?: "caller";
@@ -261,14 +266,14 @@ type PhisAddonQueryAuthority =
        *
        * For the write a guest sets off and only the Add-on may make: a seat taken from a capacity, a code
        * redeemed up to its limit, a download counted, a one-time code spent. The caller has no row to be
-       * judged on and no role to show -- a guest is nobody, and a customer's roles have no reason to name
-       * a stock count -- so without this such a write is reachable only by handing every caller a role,
+       * judged on and no level to show -- a guest is nobody, and a customer holds no level on any ladder
+       * -- so without this such a write is reachable only by handing every caller a level,
        * which is this bypass declared for everyone and visible nowhere, or from a job, which answers
        * after the guest has stopped waiting.
        *
        * It is a bypass, and it is named so that writing it down feels like declaring one. The Add-on
        * vouches for exactly this query: whoever reaches a route that calls it runs it, and neither the
-       * ladder, nor the caller's standing in a group, nor a role is asked. `phis addon check` and the
+       * ladder, nor the caller's standing in a group, nor a level is asked. `phis addon check` and the
        * installation list every query that states it, and a `delete` among them as a warning.
        *
        * A capacity wants a guarded update: `add` takes from the count, and a `where` on the same update
@@ -290,12 +295,12 @@ type PhisAddonQueryAuthority =
        * - everything else the request runs keeps the caller's authority, inside a `transaction` too. The
        *   authority belongs to this query, not to the call that runs it.
        *
-       * Not combined with `requiresRole` or `alsoAllowedByRole`: a role narrows or widens the caller's
+       * Not combined with `requires` or `alsoAllowedBy`: a requirement narrows or widens the caller's
        * authority, and this query does not run on it.
        */
       authority: "addon";
-      requiresRole?: never;
-      alsoAllowedByRole?: never;
+      requires?: never;
+      alsoAllowedBy?: never;
     };
 
 export type PhisAddonSelectQueryDescriptor = PhisAddonQueryAuthority & {
@@ -348,30 +353,30 @@ export type PhisAddonSelectQueryDescriptor = PhisAddonQueryAuthority & {
  *   `subjectForUser` gives it). Core resolves it on this Site, and refuses the insert where it names
  *   nobody, or somebody who is not an enabled member of this Site -- as it refuses a group the caller does
  *   not stand in;
- * - `ownerRole` names a role this Add-on's manifest declares, which the caller must hold for the insert to
- *   run at all, asked as `requiresRole` is (an implied or included role counts). There is no form without
- *   it: the role is the Add-on's statement of who may act for others, and an insert anyone could aim at
- *   anyone would be the `actor` rule undone.
+ * - `ownerDuty` names a duty, `{ ladder, duty }` on this Add-on's own ladder, which the caller must hold
+ *   for the insert to run at all (a Manager of the ladder holds every duty, the Admin every duty of every
+ *   ladder). There is no form without it: the duty is the Add-on's statement of who may act for others,
+ *   and an insert anyone could aim at anyone would be the `actor` rule undone.
  *
  * What still holds:
- * - only the caller's authority: not combined with `authority: "addon"`, under which no role is asked; a
- *   job, an event handler and a verified hook have no caller and hold no role, so they are refused;
+ * - only the caller's authority: not combined with `authority: "addon"`, under which nothing is asked; a
+ *   job, an event handler and a verified hook have no caller and hold no duty, so they are refused;
  * - `actor` still names the caller, and so does everything Core records of the write. The row changes
  *   hands; who acted does not;
  * - only on an `ownerScoped` table, which has an owner to name;
- * - `requiresRole` and `groupParameter` apply as on any insert, the group being one the caller stands in;
+ * - `requires` and `groupParameter` apply as on any insert, the group being one the caller stands in;
  * - the row is the named person's from then on, judged by the ladder like every other: the caller reaches
- *   it again only through a query that says how (`alsoAllowedByRole`, or the Add-on's own authority);
+ *   it again only through a query that says how (`alsoAllowedBy`, or the Add-on's own authority);
  * - `phis addon check` and the installation list every query that states it, as they list `authority:
  *   "addon"`.
  */
 type PhisAddonInsertOwner =
-  | { ownerParameter?: never; ownerRole?: never }
+  | { ownerParameter?: never; ownerDuty?: never }
   | {
       /** The declared parameter carrying the subject of the person the row is for. */
       ownerParameter: string;
-      /** The role of this Add-on the caller must hold to name the owner. */
-      ownerRole: string;
+      /** The duty, on this Add-on's own ladder, the caller must hold to name the owner. */
+      ownerDuty: PhisDutyCondition;
       authority?: "caller";
     };
 
@@ -382,7 +387,7 @@ type PhisAddonInsertOwner =
  * writes them, so there is nowhere here to name one. Core fills the Site and the actor from the bound
  * context; the group comes from a declared parameter because a row can belong to any group the actor is
  * in, and Core refuses one they are not. The owner is the actor, unless the query names another person and
- * the role that may (`ownerParameter`, `ownerRole`).
+ * the duty that may (`ownerParameter`, `ownerDuty`).
  */
 export type PhisAddonInsertQueryDescriptor = PhisAddonQueryAuthority &
   PhisAddonInsertOwner & {

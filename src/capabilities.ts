@@ -31,6 +31,8 @@ import type {
   PhisPaymentsCapabilityV1,
 } from "./payments.js";
 import type { PhisDataCapabilityV1 } from "./queries.js";
+import type { PhiLadderKey } from "./access.js";
+import type { PhiSiteGroupKind } from "./site-groups.js";
 import type { PhisResourceLinksCapabilityV1 } from "./resource-links.js";
 import type { PhisSupportCapabilityV1 } from "./support.js";
 import type { PhisSiteIdentityCapabilityV1 } from "./site-identity.js";
@@ -39,7 +41,7 @@ import type { PhisThreadsCapabilityV1 } from "./threads.js";
 import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts, PhisUsersCapabilityV1 } from "./users.js";
 
 /**
- * The cumulative group levels, by name.
+ * The cumulative group levels, by name -- and the levels of every ladder (`/levels`), which are the same.
  *
  * Names rather than numbers cross this boundary. The bits are Core's business, an Add-on has no reason
  * to do arithmetic on them, and a value that never leaves Core is one an Add-on cannot come to depend
@@ -130,7 +132,7 @@ export type PhisAddonCapabilities = {
   resourceLinks?: PhisResourceLinksCapabilityV1;
   support?: PhisSupportCapabilityV1;
   settings?: PhisSettingsCapabilityV1;
-  roles?: PhisRolesCapabilityV1;
+  levels?: PhisLevelsCapabilityV1;
   /** Bound to the declaring consumer and Site when required. */
   payments?: PhisPaymentsCapabilityV1;
   /** Supplied only to an original, bound Payment Provider hook request. */
@@ -217,24 +219,29 @@ export type PhisAddonEmittedEventSubject = {
 };
 
 /**
- * The roles capability: `@phis/server/roles:v1`.
+ * The levels capability: `@phis/server/levels:v1`.
  *
- * Answers whether the acting user holds one of the roles this Add-on declared, and nothing about who
- * they are. There is no writer, for the reason `settings:v1` and `secrets:v1` have none: an Add-on able
- * to grant its own roles could grant itself whatever those roles guard.
+ * What the acting user holds on a ladder: their level and their duties, as Core computed them from their
+ * own grant and their Teams' -- the maximum of both, the Admin holding every level and duty of every
+ * ladder and a Manager every duty of theirs. For the finer rules a descriptor cannot state: a second duty
+ * on top of a level, a summary that shows a Manager more, a step allowed only on some rows.
  *
- * Only declared roles are answered. A grant stored against a name this release no longer declares is not
- * handed over, the same way a stored setting nobody declared is not -- so an Add-on never sees a role it
- * does not know, whatever has accumulated across versions.
+ * The descriptor stays the gate. Core has already checked the route's Area and `requires` before the
+ * handler runs; this answers what the handler branches on after that.
+ *
+ * A ladder this Add-on may ask about is its own (the default, keyed by its `addonId`) and a ladder Core
+ * keeps for itself (`@phis/server/core:<qualifier>`) once it keeps any; another Add-on's ladder is refused
+ * with an error, as an undeclared query is. There is no writer, for the reason `settings:v1` has none: an
+ * Add-on able to grant levels could grant itself whatever they guard. Where nobody is acting -- a job, an
+ * event handler, a hook -- `level` answers null and `hasDuty` false.
  */
-export type PhisRolesCapabilityV1 = {
-  /**
-   * Whether the acting user holds this role here, granted or implied by a role that `includes` it.
-   * False when nobody is acting.
-   */
-  has(role: string): Promise<boolean>;
-  /** Every declared role the acting user holds, granted or implied, in declaration order. */
-  all(): Promise<readonly string[]>;
+export type PhisLevelsCapabilityV1 = {
+  /** The acting user's level on the ladder, or null where they hold none (and nobody reads without one). */
+  level(ladder?: PhiLadderKey): Promise<PhisGroupLevel | null>;
+  /** Whether the acting user holds this duty (its bit, 0 to 4) on the ladder. */
+  hasDuty(duty: number, ladder?: PhiLadderKey): Promise<boolean>;
+  /** Every duty the acting user holds on the ladder, as a mask (`1 << bit`); 0 for none. */
+  duties(ladder?: PhiLadderKey): Promise<number>;
 };
 
 /**
@@ -445,7 +452,10 @@ export type PhisGroupsCapabilityV1 = {
   /**
    * Makes a group of this Add-on's own, or hands back the one that is already there.
    *
-   * Only where the manifest declares a `groupWriter`, and only for an acting user its policy admits.
+   * Only where the manifest declares a `groupWriter`, and only for an acting user who meets its
+   * `requires`. The kind is the caller's to state and fixed from then on: a Company (a customer firm, a
+   * vendor) or a Project, never a Team -- a Team carries rights, and only the Site's Admin and Maintainer
+   * make one. Asking again with a key that exists under another kind is refused.
    * Asking twice is the way to learn an id: the key is the Add-on's to choose and the id is the
    * database's to assign, so the call is an upsert rather than a create that fails the second time.
    *
@@ -453,7 +463,11 @@ export type PhisGroupsCapabilityV1 = {
    * filters group claims against the available providers, so one of these stops granting anything the
    * moment the Add-on is gone -- and comes back with it, members included.
    */
-  create(input: { key: string; name: string }): Promise<{ id: number; key: string; name: string }>;
+  create(input: {
+    key: string;
+    name: string;
+    kind: typeof PhiSiteGroupKind.Company | typeof PhiSiteGroupKind.Project;
+  }): Promise<{ id: number; key: string; name: string }>;
   /**
    * Puts somebody in one of this Add-on's groups, at one level.
    *
@@ -520,8 +534,9 @@ export type PhisAddonJobContext = {
  * What a command receives: one person's instruction from the shell (`phis addon command`).
  *
  * A command has an actor, unlike a job. The operator names a member of the Site with `--as`, and the
- * capabilities are bound to that person as a `site-user` route's are -- the roles answer for them, the
- * guarded queries refuse what they may not do, and rows they write carry them as the author. A command
+ * capabilities are bound to that person as a `site-user` route's are -- the command's Area and
+ * `requires` are checked for them, `levels:v1` answers for them, the guarded queries refuse what they may
+ * not do, and rows they write carry them as the author. A command
  * therefore cannot do anything that person could not do in the browser; it is a second door to the same
  * rooms, not a key to more of them.
  */

@@ -59,8 +59,11 @@ export const PHIS_CORE_CAPABILITIES = {
   secrets: "@phis/server/secrets:v1",
   /** Reading what an operator configured for this Add-on on this Site. */
   settings: "@phis/server/settings:v1",
-  /** Whether the acting user holds one of this Add-on's own declared roles. */
-  roles: "@phis/server/roles:v1",
+  /**
+   * The acting user's level and duties on this Add-on's ladder (`PhisLevelsCapabilityV1`), for the rules a
+   * route's `requires` cannot state. Replaces `roles:v1`, which named roles that no longer exist.
+   */
+  levels: "@phis/server/levels:v1",
   payments: "@phis/server/payments:v1",
   paymentNotifications: "@phis/server/payment-notifications:v1",
   /** Writing to a person about an occasion the Add-on declared, with Core owning frame and transport. */

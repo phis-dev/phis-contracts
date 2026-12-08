@@ -27,7 +27,8 @@ and change at different moments.
 @phis/contracts/logging              the structured log vocabulary a Site writes and phis reads back
 @phis/contracts/search               the documents a Site writes of its Pages and the hits phis answers a query with
 @phis/contracts/server-capabilities  the capability snapshot phis reports and the UI acts on
-@phis/contracts/site-groups          the membership levels of a Site group, as both ends count them
+@phis/contracts/site-groups          the membership levels and the kind of a Site group, as both ends count them
+@phis/contracts/levels               ladders: levels and duties, the conditions that ask for them, grants, Team grants, invitations
 @phis/contracts/user-state           the shapes a Module may keep a person's decisions in, and the key grammar
 @phis/contracts/packages             signed files (packages, manifests) and the package listing a source serves
 @phis/contracts/site-identity        the Site's own key pair (site-identity:v1): its stable UUID, public key and the text Core signs
@@ -78,6 +79,18 @@ erased at compile time apart from a handful of constants.
 
 What it covers:
 
+- **Who may do what** -- a `site-user` route and every command name their Area (`area`, a key of
+  `PHI_CMS_AREAS`) and what they ask of the person (`requires`, `PhisLevelRequirement`: any one of
+  `{ ladder, minLevel }` or `{ ladder, duty }`). Entering the Area is the Core roles' business; a route in
+  `public` or `app` asks for no level, one in a staff Area at least Member. Queries (`requires`,
+  `alsoAllowedBy`, an insert's `ownerDuty` beside `ownerParameter`), slots (`requires`) and the
+  `groupWriter` (`requires`) carry the condition without an Area. Every Add-on has a ladder keyed by its
+  `addonId` with the levels Member, Author, Editor, Manager, and declares at most five `duties` on fixed
+  bits 0 to 4 (`PhisAddonDutyDescriptor`, labels in its `sourceLocale`). The Admin holds every level and
+  duty, a Manager every duty of their ladder. `levels:v1` (`PhisLevelsCapabilityV1`) answers `level()`,
+  `hasDuty()` and `duties()` for the handler's finer rules. `validatePhisAddonManifestAccess` checks all of
+  it and refuses the vocabulary before ladders (`roles`, `requiresRole`, `alsoAllowedByRole`, `ownerRole`,
+  `groupWriter.allowedBy`, `auth: "site-admin"`) by name. `/levels` is re-exported here.
 - **Manifest** -- `PhisAddonManifestV1`: identity, version, required Core capabilities, the routes an
   Add-on claims, the services it provides, the jobs it runs and the events it listens to or emits.
 - **Jobs and events** -- a job carries a `PhisAddonJobSchedule` (`every` one of
@@ -401,7 +414,21 @@ on one and refuses on the other, and neither copy looks wrong on its own.
 Each side keeps its own viewer type and passes a projection onto `PhiAccessSubject`, so neither package
 adopts the other's shape.
 
+Core roles: `PhiBaseRole`, separate bits, no ladder; `PHI_BASE_ROLE_OPTIONS` is the one list both sides
+offer and save from (Staff included), `PHI_TEAM_GRANTABLE_ROLE_MASK` what a Team may carry (never Admin or
+Maintainer). Ladders: `PhiViewerLevelClaim` (`{ ladder, level, duties }`, the effective standing) and the
+policy kind `levels` (`{ ladder, minLevel?, duties? }`), both keyed by a provider-neutral `PhiLadderKey`
+(`@phis/shop`, later `@phis/server/core:<qualifier>`). `getPhiViewerLevel`, `getPhiViewerDuties`,
+`hasPhiLevel` and `hasPhiDuty` apply the two rules every ladder shares: the Admin holds everything, a
+Manager every duty. The former kind `addon-roles` reads as no policy.
+
 ## `/cms`
+
+The Areas: `PHI_CMS_AREAS`, one ordered table of `{ key, bit, label, audience, admits, home }`, from
+which `PHI_CMS_AREA_KEYS`, the bits by key (`PHI_CMS_AREA_BIT_BY_KEY`, `readPhiCmsAreaKeyByBit`), the
+staff Areas, who may enter (`canPhiCoreRolesEnterArea`, `phiCmsAreaAccessPolicy`) and where a person
+lands (`resolvePhiCmsHomeAreaKey`) are derived. `intra` (bit `1 << 9`) admits every Core role, Staff
+included; `accounting` the Accountant and the Admin only.
 
 The encoding of a CMS node's identity: how a Preset node's id is derived from the Module, the preset and
 the node key, and how a draft node's id is derived from the revision it was made in.
@@ -510,7 +537,22 @@ naming the reason in its diagnostics.
 The membership ladder of a Site group: `PhiGroupMembershipFlags` (`Member`, `Author`, `Editor`,
 `Manager`, cumulative bits), `PHI_GROUP_MEMBERSHIP_LEVELS` and `readPhiGroupMembershipLevel`. The site UI
 sends `membershipFlags` as an integer and offers the levels to choose from, so both ends must count the
-same bits. The Add-on boundary names levels instead (`PHIS_GROUP_LEVELS` in `/addon`).
+same bits. The Add-on boundary names levels instead (`PHIS_GROUP_LEVELS` in `/addon`). Every ladder
+(`/levels`) has the same four levels.
+
+A group's kind, `PhiSiteGroupKind` (`Team` 1, `Company` 2, `Project` 3), fixed at creation; only a Team
+carries rights, and a value this release does not name reads as none (`readPhiSiteGroupKind`).
+
+## `/levels`
+
+Ladders: levels and at most five duties (`PhisAddonDutyDescriptor`, `readPhisAddonDuties`), the
+conditions that ask for them (`PhisLevelCondition`, `PhisLevelRequirement`, `readPhisLevelRequirement`,
+`readPhisAddonAreaAccess`, `meetsPhisLevelRequirement`, `validatePhisAddonManifestAccess`), and the shapes
+of Core's grant routes: a person's own grant (`PhiLadderGrant`), what a Team carries (`PhiTeamGrants`:
+Core roles, ladders up to Editor, duties with a minimum Team level; `phiTeamLadderStanding`,
+`combinePhiLadderStandings`), where a standing comes from (`PhiUserStanding`), and Team invitations
+(`PhiTeamInvitationInput`, always answered `{ status: "sent" }`; acceptance and the join request a
+non-Staff account becomes).
 
 ## `/user-state`
 
@@ -565,6 +607,8 @@ sentence cannot be written down, it does not go in here.
 - `/media`, `/http`, `/logging`, `/site-groups`, `/server-capabilities`: only what crosses the wire as a
   value and is judged on the other side. A copy is a contract when disagreeing about it changes what a
   request returns.
+- `/levels`: only what phis, `@phis/ui` and an Add-on must read alike about ladders -- the conditions a
+  manifest declares, the grants Core's routes take and the standing they answer.
 - `/user-state`: only the shapes and the key grammar both ends check a write against. What a Module keeps
   under its keys is the Module's business and never named here.
 

@@ -14,14 +14,22 @@
  * What belongs here is what two ends of one agreement must both know. Not what both happen to use.
  */
 
+import {
+  PhiGroupMembershipFlags,
+  readPhiGroupMembershipLevel,
+  type PhiGroupMembershipFlagValue,
+} from "./site-groups.js";
+
 export const PHI_CORE_ROLE_PROVIDER_ID = "@phis/server/core" as const;
 
 /**
  * The Site roles Core itself grants, as bit flags.
  *
  * Flags rather than names, because these are Core's own and finite, they are stored on a membership row,
- * and a viewer is checked against several at once. An Add-on's roles are the opposite case and are
- * carried by name.
+ * and a viewer is checked against several at once. They are separate roles, not rungs of a ladder: each
+ * one opens the Areas the registry in `/cms` says it opens (`PHI_CMS_AREAS`) and is, inside Core, the
+ * right itself. What a person may do inside an Add-on is a level and duties on that Add-on's ladder
+ * (`PhiViewerLevelClaim`), never one of these bits.
  */
 export const PhiBaseRole = {
   Admin: 1 << 0,
@@ -39,12 +47,51 @@ export const PhiBaseRole = {
    * hand out a role that also grants something -- a maintainer bit to somebody who never touches a log.
    *
    * Staff is whoever holds *any* Core role, so every role above implies it and this is the one to give
-   * somebody who holds none of them. Roles an Add-on defines never make anybody Staff: they are
-   * provider-local and say what a person may do inside that Add-on, which is how somebody outside the
-   * company can hold one and remain outside it.
+   * somebody who holds none of them. A level on an Add-on's ladder never makes anybody Staff: it says
+   * what a person may do inside that Add-on, which is how somebody outside the company can hold one and
+   * remain outside it. The Admin and a Maintainer may set it on an existing account; saving an account's
+   * roles keeps it like every other bit, because it is one of the options below.
    */
   Staff: 1 << 7,
 } as const;
+
+export type PhiBaseRoleFlag = (typeof PhiBaseRole)[keyof typeof PhiBaseRole];
+
+/**
+ * Every Core role, once, in the order an administration surface offers them, with its English source
+ * label (translated by the Site's catalogue like every other label) and the word the CLI and an API name it by.
+ *
+ * The one list both sides offer and save from. Staff is among them: a list that left it out made saving
+ * an account's roles clear the bit.
+ */
+export const PHI_BASE_ROLE_OPTIONS = [
+  { label: "Admin", value: "admin", flag: PhiBaseRole.Admin },
+  { label: "Maintainer", value: "maintainer", flag: PhiBaseRole.Maintainer },
+  { label: "Builder", value: "builder", flag: PhiBaseRole.Builder },
+  { label: "Author", value: "author", flag: PhiBaseRole.Author },
+  { label: "Publisher", value: "publisher", flag: PhiBaseRole.Publisher },
+  { label: "Supporter", value: "supporter", flag: PhiBaseRole.Supporter },
+  { label: "Accountant", value: "accountant", flag: PhiBaseRole.Accountant },
+  { label: "Staff", value: "staff", flag: PhiBaseRole.Staff },
+] as const satisfies ReadonlyArray<{ label: string; value: string; flag: PhiBaseRoleFlag }>;
+
+export type PhiBaseRoleKey = (typeof PHI_BASE_ROLE_OPTIONS)[number]["value"];
+
+/** Every bit `PhiBaseRole` names. A stored value with any other bit is not a set of Core roles. */
+export const PHI_BASE_ROLE_MASK = PHI_BASE_ROLE_OPTIONS.reduce((mask, option) => mask | option.flag, 0);
+
+/**
+ * The Core roles a Team may carry for its members: every role but Admin and Maintainer, which are only
+ * ever an account's own. Granted to a Team by the Admin alone, and held by every member of it whatever
+ * their level in the Team.
+ */
+export const PHI_TEAM_GRANTABLE_ROLE_MASK =
+  PHI_BASE_ROLE_MASK & ~(PhiBaseRole.Admin | PhiBaseRole.Maintainer);
+
+/** Whether a set of Core role flags makes somebody Staff: any Core role does. */
+export function isPhiStaffRoleFlags(flags: unknown): boolean {
+  return typeof flags === "number" && Number.isInteger(flags) && flags > 0 && (flags & PHI_BASE_ROLE_MASK) !== 0;
+}
 
 /**
  * What a stored email address says about itself, as bit flags.
@@ -128,15 +175,44 @@ export type PhiViewerGroupClaim = {
 };
 
 /**
- * The roles a Server Add-on declared, held by this viewer, by name.
+ * The key of a ladder: whose levels and duties a grant, a claim, a policy or a condition speaks of.
  *
- * An Add-on's roles are frozen from the first assignment and declared in its own manifest, so a bit
- * position would have to be handed out and kept forever -- reordering the manifest would silently change
- * what a policy means, and thirty-two would be the ceiling. Core never interprets these names.
+ * Provider-neutral on purpose. An Add-on's ladder is keyed by its id (`@phis/shop`); a ladder Core may
+ * one day keep for one of its own functions is keyed under Core's provider with a qualifier
+ * (`@phis/server/core:accounting`). Nothing in a shape that carries a ladder ties it to an Add-on, so a
+ * later Core ladder is added without changing one of them. The qualifier is lower-case letters, digits
+ * and hyphens after a single colon.
  */
-export type PhiViewerAddonRoleClaim = {
-  providerId: PhiRoleProviderId;
-  roles: readonly string[];
+export type PhiLadderKey = `@${string}/${string}`;
+
+const LADDER_KEY_PATTERN = /^@[^/:\s]+\/[^/:\s]+(?:\/[^/:\s]+)*(?::[a-z][a-z0-9-]{0,63})?$/u;
+
+/** Whether a value is a ladder key: a provider id, optionally with a `:qualifier`. */
+export function isPhiLadderKey(value: unknown): value is PhiLadderKey {
+  return typeof value === "string" && value.length <= 214 && LADDER_KEY_PATTERN.test(value);
+}
+
+/**
+ * Every duty bit a ladder can have: five, bits 0 to 4 (`PHIS_ADDON_DUTIES_MAX` in `/levels`).
+ *
+ * A Manager on a ladder holds all of them, and so does the Site's Admin on every ladder -- the two rules
+ * the evaluators below apply, so no grant has to spell them out.
+ */
+export const PHI_LADDER_DUTY_MASK = 0b11111;
+
+/**
+ * What this viewer holds on one ladder, as Core computed it from their own grant and their Teams'.
+ *
+ * `level` is a `PhiGroupMembershipFlags` value (Member 1, Author 3, Editor 7, Manager 15) -- every grant
+ * carries at least Member, so a viewer with a claim can read; `duties` is a mask of duty bits
+ * (`1 << bit`). Both are the effective answer -- the maximum over the personal grant and every Team --
+ * so a reader compares and never combines. The Admin rule and the Manager rule are not folded in: the
+ * evaluators below apply them, for every ladder alike.
+ */
+export type PhiViewerLevelClaim = {
+  ladder: PhiLadderKey;
+  level: number;
+  duties: number;
 };
 
 export type PhiViewerAccessPolicy =
@@ -154,9 +230,15 @@ export type PhiViewerAccessPolicy =
       allowedGroupKeys: readonly string[];
     }
   | {
-      access: "addon-roles";
-      providerId: PhiRoleProviderId;
-      allowedRoles: readonly string[];
+      /**
+       * A level, or a duty, on one ladder: passes for a viewer whose level is at least `minLevel`, or who
+       * holds any duty in `duties`. At least one of the two is stated. The Admin passes, as everywhere.
+       */
+      access: "levels";
+      ladder: PhiLadderKey;
+      minLevel?: PhiGroupMembershipFlagValue;
+      /** A mask of duty bits (`1 << bit`), any one of which admits. */
+      duties?: number;
     };
 
 /**
@@ -170,8 +252,8 @@ export type PhiAccessSubject = {
   authenticated: boolean;
   roleClaims?: readonly PhiViewerRoleClaim[];
   groupClaims?: readonly PhiViewerGroupClaim[];
-  /** Absent means none are known here, not that none are held: an `addon-roles` policy then denies. */
-  addonRoleClaims?: readonly PhiViewerAddonRoleClaim[];
+  /** Absent means none are known here, not that none are held: a `levels` policy then denies. */
+  levelClaims?: readonly PhiViewerLevelClaim[];
 };
 
 /**
@@ -218,14 +300,60 @@ export function hasProviderGroup(
   ) === true;
 }
 
-export function hasProviderAddonRole(
-  subject: Pick<PhiAccessSubject, "addonRoleClaims">,
-  providerId: PhiRoleProviderId,
-  role: string,
-) {
-  return subject.addonRoleClaims?.some(
-    (claim) => claim.providerId === providerId && claim.roles.includes(role),
-  ) === true;
+function readDutyMask(value: unknown) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value & PHI_LADDER_DUTY_MASK : 0;
+}
+
+/**
+ * The level this subject holds on one ladder, as a `PhiGroupMembershipFlags` value, or 0 for none.
+ *
+ * The Admin holds Manager on every ladder; this is where that rule lives, once, for Core's ladders and
+ * every Add-on's alike. A stored level that is not one of the four reads as none.
+ */
+export function getPhiViewerLevel(
+  subject: Pick<PhiAccessSubject, "roleClaims" | "levelClaims">,
+  ladder: PhiLadderKey,
+): number {
+  if (hasPhiBaseRole(subject, PhiBaseRole.Admin)) {
+    return PhiGroupMembershipFlags.Manager;
+  }
+  const claim = subject.levelClaims?.find((entry) => entry.ladder === ladder);
+  return readPhiGroupMembershipLevel(claim?.level) ?? 0;
+}
+
+/**
+ * The duty bits this subject holds on one ladder, as a mask.
+ *
+ * A Manager of the ladder holds every duty, and the Admin every duty of every ladder.
+ */
+export function getPhiViewerDuties(
+  subject: Pick<PhiAccessSubject, "roleClaims" | "levelClaims">,
+  ladder: PhiLadderKey,
+): number {
+  if (getPhiViewerLevel(subject, ladder) >= PhiGroupMembershipFlags.Manager) {
+    return PHI_LADDER_DUTY_MASK;
+  }
+  return readDutyMask(subject.levelClaims?.find((entry) => entry.ladder === ladder)?.duties);
+}
+
+/** Whether this subject stands at least at `minLevel` (a `PhiGroupMembershipFlags` value) on a ladder. */
+export function hasPhiLevel(
+  subject: Pick<PhiAccessSubject, "roleClaims" | "levelClaims">,
+  ladder: PhiLadderKey,
+  minLevel: number,
+): boolean {
+  const wanted = readPhiGroupMembershipLevel(minLevel);
+  return wanted !== null && getPhiViewerLevel(subject, ladder) >= wanted;
+}
+
+/** Whether this subject holds one duty (its bit, 0 to 4) on a ladder. */
+export function hasPhiDuty(
+  subject: Pick<PhiAccessSubject, "roleClaims" | "levelClaims">,
+  ladder: PhiLadderKey,
+  duty: number,
+): boolean {
+  return Number.isInteger(duty) && duty >= 0 && duty <= 4 &&
+    (getPhiViewerDuties(subject, ladder) & (1 << duty)) !== 0;
 }
 
 /**
@@ -259,10 +387,9 @@ export function canPhiAccessSubjectReach(
       hasProviderGroup(subject, resolved.providerId, key),
     );
   }
-  if (resolved.access === "addon-roles") {
-    return resolved.allowedRoles.some((role) =>
-      hasProviderAddonRole(subject, resolved.providerId, role),
-    );
+  if (resolved.access === "levels") {
+    return (resolved.minLevel !== undefined && hasPhiLevel(subject, resolved.ladder, resolved.minLevel)) ||
+      (resolved.duties !== undefined && (getPhiViewerDuties(subject, resolved.ladder) & resolved.duties) !== 0);
   }
   return resolved.allowedRoleFlags > 0 &&
     (getPhiViewerRoleFlags(subject, resolved.providerId) & resolved.allowedRoleFlags) !== 0;
@@ -271,18 +398,22 @@ export function canPhiAccessSubjectReach(
 /**
  * Whether a policy names a provider its owner is allowed to name.
  *
- * A Module may gate on its own Add-on's roles and on Core's, and not on a stranger's -- otherwise one
- * package could make its surface depend on another's vocabulary, which nobody would be responsible for
- * keeping stable.
+ * A Module may gate on its own Add-on's ladder and on Core's roles and ladders, and not on a stranger's
+ * -- otherwise one package could make its surface depend on another's vocabulary, which nobody would be
+ * responsible for keeping stable. A Core ladder is one keyed under Core's provider
+ * (`@phis/server/core:<qualifier>`).
  */
 export function isPhiAccessPolicyProviderOwned(
   policy: PhiViewerAccessPolicy,
   ownerProviderId?: PhiRoleProviderId | null,
 ) {
+  if (policy.access === "levels") {
+    return policy.ladder.startsWith(`${PHI_CORE_ROLE_PROVIDER_ID}:`) ||
+      (ownerProviderId != null && policy.ladder === ownerProviderId);
+  }
   return (
     policy.access !== "roles" &&
-    policy.access !== "groups" &&
-    policy.access !== "addon-roles"
+    policy.access !== "groups"
   ) ||
     policy.providerId === PHI_CORE_ROLE_PROVIDER_ID ||
     (ownerProviderId != null && policy.providerId === ownerProviderId);
@@ -300,15 +431,14 @@ export function isPhiProviderId(value: unknown): value is `@${string}/${string}`
 export function isPhiSiteGroupKey(value: unknown): value is string {
   return typeof value === "string" && GROUP_KEY_PATTERN.test(value);
 }
-/** The same shape an Add-on manifest may declare a role under. */
-const ADDON_ROLE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
-
 /**
  * Reads a stored descriptor back into a policy, or null.
  *
  * Whatever does not read as a policy is refused rather than repaired: a half-understood requirement
  * would decide what somebody is shown, and guessing at it is how a stricter rule quietly becomes a
- * looser one.
+ * looser one. That includes `addon-roles`, the kind Add-on roles were gated by before ladders replaced
+ * them: it reads as null, and a caller keeps treating null as the closed door it already is, never as
+ * `anyone`. A stored one is swept by hand, not translated here.
  */
 export function readPhiViewerAccessPolicy(value: unknown): PhiViewerAccessPolicy | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -321,6 +451,9 @@ export function readPhiViewerAccessPolicy(value: unknown): PhiViewerAccessPolicy
     record.access === "authenticated"
   ) {
     return { access: record.access };
+  }
+  if (record.access === "levels") {
+    return readLevelsPolicy(record);
   }
   if (typeof record.providerId !== "string" || !PROVIDER_ID_PATTERN.test(record.providerId)) {
     return null;
@@ -347,19 +480,28 @@ export function readPhiViewerAccessPolicy(value: unknown): PhiViewerAccessPolicy
       allowedGroupKeys: [...new Set(record.allowedGroupKeys as string[])],
     };
   }
-  if (
-    record.access === "addon-roles" &&
-    Array.isArray(record.allowedRoles) &&
-    record.allowedRoles.length > 0 &&
-    record.allowedRoles.every((role) =>
-      typeof role === "string" && ADDON_ROLE_NAME_PATTERN.test(role),
-    )
-  ) {
-    return {
-      access: "addon-roles",
-      providerId,
-      allowedRoles: [...new Set(record.allowedRoles as string[])],
-    };
-  }
   return null;
+}
+
+const LEVELS_POLICY_FIELDS: readonly string[] = ["access", "ladder", "minLevel", "duties"];
+
+function readLevelsPolicy(record: Record<string, unknown>): PhiViewerAccessPolicy | null {
+  if (Object.keys(record).some((name) => !LEVELS_POLICY_FIELDS.includes(name))) return null;
+  if (!isPhiLadderKey(record.ladder)) return null;
+  const minLevel = record.minLevel === undefined ? undefined : readPhiGroupMembershipLevel(record.minLevel);
+  if (minLevel === null || (minLevel !== undefined && minLevel !== record.minLevel)) return null;
+  const duties = record.duties;
+  if (
+    duties !== undefined &&
+    (typeof duties !== "number" || !Number.isInteger(duties) || duties <= 0 || (duties & ~PHI_LADDER_DUTY_MASK) !== 0)
+  ) {
+    return null;
+  }
+  if (minLevel === undefined && duties === undefined) return null;
+  return {
+    access: "levels",
+    ladder: record.ladder,
+    ...(minLevel !== undefined ? { minLevel } : {}),
+    ...(duties !== undefined ? { duties: duties as number } : {}),
+  };
 }

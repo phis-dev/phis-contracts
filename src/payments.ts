@@ -16,6 +16,7 @@
 
 import type { PhisBillingDocumentId, PhisBillingDocumentIssuer } from "./billing.js";
 import type { PhisEntitlementSubject } from "./entitlements.js";
+import type { PhisLevelRequirement } from "./levels.js";
 import type { PhisProductId } from "./products.js";
 import type { PhisTaxCalculationId, PhisTaxTransactionId } from "./taxes.js";
 
@@ -1735,12 +1736,14 @@ export type PhisPaymentGrantedOperation =
   | "settlement-read";
 
 /**
- * Who may take a merchant action (capture, refund, cancel) on a payment. An action that comes from a
+ * Who may take a merchant action (capture, refund, cancel) on a payment. A person acting through the
+ * consumer meets `requires` (any one condition on the consumer's own ladder, `PhisLevelRequirement`; empty:
+ * no person); a job or an event handler of the consumer is listed by id. An action that comes from a
  * bridged external system runs through the bridge Add-on's own event handler (listed in `events`); a
  * verified hook is none of these. An optional `hooks` list may be added later (additive).
  */
 export type PhisPaymentMerchantActionPolicy = {
-  roles: readonly string[];
+  requires: PhisLevelRequirement;
   jobs: readonly string[];
   events: readonly string[];
 };

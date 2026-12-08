@@ -55,6 +55,58 @@ export function readPhiGroupMembershipLevel(value: unknown): PhiGroupMembershipF
 }
 
 /**
+ * What a Site group is, fixed when it is made.
+ *
+ * A number rather than a flag, because a group is exactly one of these and never two: a Team is staff
+ * working together, a Company is an outside organisation (a customer firm, a vendor), a Project is work
+ * that people from either side share. Stored as `site_groups.kind`, set by whoever creates the group and
+ * never changed afterwards -- there is no route that rewrites it, because what a group may carry depends
+ * on it.
+ *
+ * Only a Team carries rights: Core roles and ladder levels granted to a Team reach its members
+ * (`PhiTeamGrants` in `/levels`). A Company or a Project never does; its level reaches the rows that
+ * belong to it and nothing else. The database holds no list of allowed values -- Core checks the number
+ * when a group is created -- so a value this release does not name can exist in a row written by a later
+ * one, and it reads as a kind that carries nothing (`readPhiSiteGroupKind` answers null).
+ *
+ * Who creates which: a Team only the Site's Admin and Maintainer; a Company also an Add-on
+ * (`groups:v1`); a Project also an Add-on and the Manager of a Team or a Project.
+ */
+export const PhiSiteGroupKind = {
+  Team: 1,
+  Company: 2,
+  Project: 3,
+} as const;
+
+export type PhiSiteGroupKindValue = (typeof PhiSiteGroupKind)[keyof typeof PhiSiteGroupKind];
+
+/** The kinds in the order a selector offers them, with their English source labels. */
+export const PHI_SITE_GROUP_KIND_OPTIONS = [
+  { value: PhiSiteGroupKind.Team, label: "Team" },
+  { value: PhiSiteGroupKind.Company, label: "Company" },
+  { value: PhiSiteGroupKind.Project, label: "Project" },
+] as const satisfies ReadonlyArray<{ value: PhiSiteGroupKindValue; label: string }>;
+
+const PHI_SITE_GROUP_KIND_VALUES = new Set<number>(Object.values(PhiSiteGroupKind));
+
+/**
+ * The kind a stored value names, or null where it names none this release knows.
+ *
+ * Null is not a fourth kind to be guessed at: a reader treats it as a group that carries no rights and
+ * that nothing may be granted to.
+ */
+export function readPhiSiteGroupKind(value: unknown): PhiSiteGroupKindValue | null {
+  return typeof value === "number" && PHI_SITE_GROUP_KIND_VALUES.has(value)
+    ? (value as PhiSiteGroupKindValue)
+    : null;
+}
+
+/** Whether a group of this kind carries rights: a Team, and nothing else -- an unknown kind never does. */
+export function isPhiSiteGroupKindRightsBearing(kind: unknown): boolean {
+  return readPhiSiteGroupKind(kind) === PhiSiteGroupKind.Team;
+}
+
+/**
  * A group a Module needs the Site to have, named rather than created.
  *
  * It travels in a Module's `seed` and is written when the Area carrying that Module is published. The
@@ -68,4 +120,9 @@ export function readPhiGroupMembershipLevel(value: unknown): PhiGroupMembershipF
 export type PhisDeclaredSiteGroup = {
   readonly key: string;
   readonly name: string;
+  /**
+   * What the group is (`PhiSiteGroupKind`), fixed at the first publish. A Support queue is a Team: the
+   * people answering it are staff, and their level in it is what they may do with its tickets.
+   */
+  readonly kind: PhiSiteGroupKindValue;
 };

@@ -7,10 +7,17 @@
  * kept the same way the arithmetic was: two files, identical line for line, in two repositories.
  *
  * The visibility mask is the one that shows what that costs. Its bits are not dense -- public 1,
- * app 2, admin 8, editor 16, accounting 64, builder 256 -- so a side that renumbered them would not
+ * app 2, admin 8, editor 16, accounting 64, builder 256, intra 512 -- so a side that renumbered them would not
  * fail anything loudly. It would store a Page in a different Area than the other side reads it from,
  * and every row would look correct where it was written.
  */
+
+import {
+  PHI_BASE_ROLE_MASK,
+  PHI_CORE_ROLE_PROVIDER_ID,
+  PhiBaseRole,
+  type PhiViewerAccessPolicy,
+} from "./access.js";
 
 export const PhiCmsPageType = {
   Standard: 0,
@@ -51,40 +58,13 @@ export const PhiCmsRegionType = {
 export type PhiCmsRegionTypeValue =
   (typeof PhiCmsRegionType)[keyof typeof PhiCmsRegionType];
 
-/**
- * Which Areas a row is visible in, as one value per Area rather than a running number.
- *
- * Bits 2, 5 and 7 are unassigned. That is what makes the numbers worth stating once: 8 reads like the
- * fourth Area and is the third, and phi-server stores it as `area_id` where nothing spells it out.
- */
-/**
- * The Areas a Site has, by name.
- *
- * The numbering below already lived here, because both sides store it and a renumbering neither of
- * them noticed would put a Page in a different Area than it was written into. The names are the same
- * agreement read the other way round and stood in two more copies -- one per repository -- so a Site
- * that gained an Area would have had to gain it three times.
- */
-export const PHI_CMS_AREA_KEYS = [
-  "public",
-  "app",
-  "admin",
-  "builder",
-  "editor",
-  "accounting",
-] as const;
-
-export type PhiCmsAreaKey = (typeof PHI_CMS_AREA_KEYS)[number];
-
-const PHI_CMS_AREA_KEY_SET = new Set<string>(PHI_CMS_AREA_KEYS);
-
-export function isPhiCmsAreaKey(value: unknown): value is PhiCmsAreaKey {
-  return typeof value === "string" && PHI_CMS_AREA_KEY_SET.has(value);
-}
-
 /*
- * One bit per Area. `1 << 9` is reserved for a later Intra Area -- staff only, apart from the customer-facing
- * Public and App (phis-ui design/SITE_SHELLS.md) -- and the gaps below `BuilderArea` are not reused.
+ * One bit per Area: which Areas a row is visible in, as one value per Area rather than a running number.
+ *
+ * Bits 2, 5 and 7 are unassigned and stay so. That is what makes the numbers worth stating once: 8 reads
+ * like the fourth Area and is the third, and phi-server stores it as `area_id` where nothing spells it out.
+ * The registry below names each Area beside its bit; this object keeps the bits under the names code has
+ * always read them by.
  */
 export const PhiCmsVisibilityContext = {
   PublicArea: 1 << 0,
@@ -93,7 +73,207 @@ export const PhiCmsVisibilityContext = {
   EditorArea: 1 << 4,
   AccountingArea: 1 << 6,
   BuilderArea: 1 << 8,
+  IntraArea: 1 << 9,
 } as const;
+
+/**
+ * Who an Area is for.
+ *
+ * `public` is anyone, signed in or not; `customer` is anyone signed in (the App, where a person keeps
+ * their own things); `staff` is whoever holds one of the Core roles the Area `admits`. The split is what
+ * the Add-on boundary judges a route by: a route in a `public` or `customer` Area declares no level --
+ * customers hold none -- and a route in a `staff` Area must declare one (`/levels`).
+ */
+export type PhiCmsAreaAudience = "public" | "customer" | "staff";
+
+export type PhiCmsAreaDescriptor = {
+  /** The Area's name, as paths, presets, navigation keys and route descriptors spell it. */
+  key: string;
+  /** Its `PhiCmsVisibilityContext` bit, which phi-server stores as `area_id`. */
+  bit: number;
+  /** What an administration surface calls it, in English, the source language; the Site translates it. */
+  label: string;
+  audience: PhiCmsAreaAudience;
+  /**
+   * The Core roles (`PhiBaseRole` flags) that enter a `staff` Area; 0 for the others, which `audience`
+   * decides. The Admin is named wherever it enters, although the evaluator lets the Admin through
+   * everything anyway: the registry states the rule rather than leaning on the shortcut.
+   */
+  admits: number;
+  /**
+   * The Core roles for which this Area is where a person lands after signing in. The registry is ordered,
+   * and the first `staff` row whose `home` meets a person's roles wins (`resolvePhiCmsHomeAreaKey`); a
+   * person whose roles meet none -- a customer -- lands in the App.
+   */
+  home: number;
+};
+
+/**
+ * The Areas a Site has: one ordered table, from which every list, mask, label, access rule and start
+ * Area is derived.
+ *
+ * The names, the bits, the labels and the rule who may enter stood in some eight copies across phi-server
+ * and the site UI -- a mask map on each side, a second key list, a path-to-mask chain, the scaffold, the
+ * Builder's dropdown, the start-Area chain in the server and the access policy in the UI -- and the last
+ * two are the same rule written twice, which agree until they do not. A Site gaining an Area gains one row
+ * here.
+ *
+ * The order is the start-Area priority among the staff rows (Admin and Maintainer before Builder before
+ * Author and Publisher before Accountant before Supporter and plain Staff) and the order lists are
+ * offered in. New rows go to the end; existing bits never move.
+ *
+ * `accounting` admits the Accountant and the Admin only -- a Maintainer enters it only as an Accountant
+ * of their own or of a Team. `intra` is where staff work that is neither structure, content nor money:
+ * it admits every Core role, Staff included.
+ */
+export const PHI_CMS_AREAS = [
+  {
+    key: "public",
+    bit: PhiCmsVisibilityContext.PublicArea,
+    label: "Public",
+    audience: "public",
+    admits: 0,
+    home: 0,
+  },
+  {
+    key: "app",
+    bit: PhiCmsVisibilityContext.AppArea,
+    label: "App",
+    audience: "customer",
+    admits: 0,
+    home: 0,
+  },
+  {
+    key: "admin",
+    bit: PhiCmsVisibilityContext.AdminArea,
+    label: "Admin",
+    audience: "staff",
+    admits: PhiBaseRole.Admin | PhiBaseRole.Maintainer,
+    home: PhiBaseRole.Admin | PhiBaseRole.Maintainer,
+  },
+  {
+    key: "builder",
+    bit: PhiCmsVisibilityContext.BuilderArea,
+    label: "Builder",
+    audience: "staff",
+    admits: PhiBaseRole.Admin | PhiBaseRole.Maintainer | PhiBaseRole.Builder,
+    home: PhiBaseRole.Builder,
+  },
+  {
+    key: "editor",
+    bit: PhiCmsVisibilityContext.EditorArea,
+    label: "Editor",
+    audience: "staff",
+    admits: PhiBaseRole.Admin | PhiBaseRole.Maintainer | PhiBaseRole.Author | PhiBaseRole.Publisher,
+    home: PhiBaseRole.Author | PhiBaseRole.Publisher,
+  },
+  {
+    key: "accounting",
+    bit: PhiCmsVisibilityContext.AccountingArea,
+    label: "Accounting",
+    audience: "staff",
+    admits: PhiBaseRole.Admin | PhiBaseRole.Accountant,
+    home: PhiBaseRole.Accountant,
+  },
+  {
+    key: "intra",
+    bit: PhiCmsVisibilityContext.IntraArea,
+    label: "Internal",
+    audience: "staff",
+    admits: PHI_BASE_ROLE_MASK,
+    home: PhiBaseRole.Supporter | PhiBaseRole.Staff,
+  },
+] as const satisfies readonly PhiCmsAreaDescriptor[];
+
+export type PhiCmsAreaKey = (typeof PHI_CMS_AREAS)[number]["key"];
+
+/** The Areas a Site has, by name, in registry order. */
+export const PHI_CMS_AREA_KEYS: readonly PhiCmsAreaKey[] = PHI_CMS_AREAS.map((area) => area.key);
+
+const PHI_CMS_AREA_KEY_SET = new Set<string>(PHI_CMS_AREA_KEYS);
+
+export function isPhiCmsAreaKey(value: unknown): value is PhiCmsAreaKey {
+  return typeof value === "string" && PHI_CMS_AREA_KEY_SET.has(value);
+}
+
+/** One registry row per Area, by name. */
+export const PHI_CMS_AREA_BY_KEY: Readonly<Record<PhiCmsAreaKey, PhiCmsAreaDescriptor>> = Object.fromEntries(
+  PHI_CMS_AREAS.map((area) => [area.key, area]),
+) as Record<PhiCmsAreaKey, PhiCmsAreaDescriptor>;
+
+/** Each Area's visibility bit, by name. */
+export const PHI_CMS_AREA_BIT_BY_KEY: Readonly<Record<PhiCmsAreaKey, number>> = Object.fromEntries(
+  PHI_CMS_AREAS.map((area) => [area.key, area.bit]),
+) as Record<PhiCmsAreaKey, number>;
+
+const PHI_CMS_AREA_KEY_BY_BIT = new Map<number, PhiCmsAreaKey>(PHI_CMS_AREAS.map((area) => [area.bit, area.key]));
+
+/**
+ * The Area one stored bit names, or null where it names none.
+ *
+ * Null rather than Public: a reader that fell back to Public on an unknown value put a staff row in front
+ * of everybody without anything looking wrong. The caller decides what a missing Area means where it is.
+ */
+export function readPhiCmsAreaKeyByBit(bit: unknown): PhiCmsAreaKey | null {
+  return typeof bit === "number" ? PHI_CMS_AREA_KEY_BY_BIT.get(bit) ?? null : null;
+}
+
+/** Every Area's bit at once: a row visible everywhere. */
+export const PHI_CMS_ALL_AREAS_MASK = PHI_CMS_AREAS.reduce((mask, area) => mask | area.bit, 0);
+
+/** The Areas staff work in, in registry order: where a route must declare a level. */
+export const PHI_CMS_STAFF_AREA_KEYS: readonly PhiCmsAreaKey[] = PHI_CMS_AREAS
+  .filter((area) => area.audience === "staff")
+  .map((area) => area.key);
+
+const PHI_CMS_STAFF_AREA_KEY_SET = new Set<string>(PHI_CMS_STAFF_AREA_KEYS);
+
+/** Whether an Area is one staff work in (`audience` `staff`), rather than Public or the App. */
+export function isPhiCmsStaffAreaKey(value: unknown): value is PhiCmsAreaKey {
+  return typeof value === "string" && PHI_CMS_STAFF_AREA_KEY_SET.has(value);
+}
+
+/**
+ * Whether a person may enter an Area by what Core knows of them: signed in or not, and their effective
+ * Core role flags (their own and their Teams'). The Admin enters every Area.
+ */
+export function canPhiCoreRolesEnterArea(
+  area: PhiCmsAreaKey,
+  viewer: { authenticated: boolean; coreRoleFlags: number },
+): boolean {
+  const row = PHI_CMS_AREA_BY_KEY[area];
+  if (!row) return false;
+  if (row.audience === "public") return true;
+  if (!viewer.authenticated) return false;
+  if (row.audience === "customer") return true;
+  const flags = Number.isInteger(viewer.coreRoleFlags) && viewer.coreRoleFlags > 0 ? viewer.coreRoleFlags : 0;
+  return (flags & (row.admits | PhiBaseRole.Admin)) !== 0;
+}
+
+/**
+ * The Area a signed-in person lands in: the first `staff` row whose `home` meets their effective Core
+ * role flags, the App otherwise. A person who has not signed in lands in Public, which is the caller's
+ * case; so is any reason of the server's own to send somebody to the App first (a password to change).
+ */
+export function resolvePhiCmsHomeAreaKey(coreRoleFlags: number): PhiCmsAreaKey {
+  const flags = Number.isInteger(coreRoleFlags) && coreRoleFlags > 0 ? coreRoleFlags : 0;
+  for (const area of PHI_CMS_AREAS) {
+    if (area.audience === "staff" && (area.home & flags) !== 0) return area.key;
+  }
+  return "app";
+}
+
+/**
+ * The access policy an Area is entered by, as the site UI evaluates it: `anyone` for Public,
+ * `authenticated` for the App, and the Area's `admits` as Core role flags for a staff Area. Derived, so
+ * the UI's guard and the server's start Area read the same row.
+ */
+export function phiCmsAreaAccessPolicy(area: PhiCmsAreaKey): PhiViewerAccessPolicy {
+  const row = PHI_CMS_AREA_BY_KEY[area];
+  if (row.audience === "public") return { access: "anyone" };
+  if (row.audience === "customer") return { access: "authenticated" };
+  return { access: "roles", providerId: PHI_CORE_ROLE_PROVIDER_ID, allowedRoleFlags: row.admits };
+}
 
 /**
  * The flags a CMS row carries, in the one numbering both sides read them from.

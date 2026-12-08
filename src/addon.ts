@@ -18,8 +18,10 @@ import type {
   PhisAddonEventHandler,
   PhisAddonJobHandler,
   PhisSecretScope,
-  PhisSiteAccess,
 } from "./capabilities.js";
+import type { PhiCmsAreaKey } from "./cms.js";
+import type { PhisAddonDutyDescriptor, PhisLevelRequirement } from "./levels.js";
+import type { PhiSiteGroupKindValue } from "./site-groups.js";
 import type {
   PhisAddonEmittedEventId,
   PhisAddonEventId,
@@ -38,10 +40,18 @@ import type { PhisAddonSchemaDescriptor } from "./schema.js";
 export const PHIS_ADDON_MANIFEST_VERSION = 1 as const;
 export const PHIS_ADDON_ABI_VERSION = 1 as const;
 
+/**
+ * Who reaches a route at all, before any level is asked.
+ *
+ * `internal`: the Site's own door (`/api/addons`), with nobody signed in behind it -- a guest buying.
+ * `site-user`: a person signed in to the Site; the route names its Area and what it asks of them.
+ * `operator`: the installation's operator. There is no `site-admin` any more: a route only the Site's
+ * Admin used is a `site-user` route in a staff Area asking for Manager, which the Admin holds on every
+ * ladder.
+ */
 export type PhisAddonAuthPolicy =
   | "internal"
   | "site-user"
-  | "site-admin"
   | "operator";
 
 export type PhisAddonHttpMethod =
@@ -51,12 +61,28 @@ export type PhisAddonHttpMethod =
   | "POST"
   | "PUT";
 
-export type PhisAddonApiRouteDescriptor = {
+/**
+ * Where a person reaches a route from, and what it asks of them. Core checks both before the handler runs.
+ *
+ * A `site-user` route names the Area it serves (`PHI_CMS_AREAS` in `/cms`). Entering that Area is the
+ * Core roles' business, as for a Page: a route in a staff Area is refused to a person the Area does not
+ * admit, whatever they hold on a ladder -- a level never opens an Area. Then `requires` is asked: any one
+ * condition holds (`PhisLevelRequirement`). A route in `public` or `app` asks for no level, because
+ * customers hold none, and a route in a staff Area must ask for at least Member. A reading route that
+ * serves pages in two staff Areas names `intra`, which admits everybody `accounting` admits.
+ *
+ * Finer rules -- a row's state, an amount, a second duty -- are the handler's, through `levels:v1`.
+ * `internal` and `operator` routes have no Area and ask nothing: nobody of the Site is acting.
+ */
+export type PhisAddonRouteAccess =
+  | { auth: "internal" | "operator"; area?: never; requires?: never }
+  | { auth: "site-user"; area: PhiCmsAreaKey; requires?: PhisLevelRequirement };
+
+export type PhisAddonApiRouteDescriptor = PhisAddonRouteAccess & {
   id: string;
   method: PhisAddonHttpMethod;
   path: string;
   handler: string;
-  auth: PhisAddonAuthPolicy;
   siteScoped: boolean;
   bodyLimitBytes?: number;
   rateLimitClass?: string;
@@ -188,8 +214,8 @@ export type PhisAddonJobDescriptor = {
  * One thing an operator may tell this Add-on to do from the shell, with `phis addon command`.
  *
  * The shell's counterpart of a `site-user` route: a person acting through the Add-on, named on the
- * command line with `--as`, so the roles that person holds and the row-level ladder apply exactly as
- * they would in the browser, and what changes has that person as its author. It is not a job -- a job
+ * command line with `--as`, so the Area, the level and the row-level ladder apply to that person exactly
+ * as they would in the browser, and what changes has that person as its author. It is not a job -- a job
  * is the Add-on acting on its own data with nobody behind it -- and it is not reachable from a request:
  * Core starts one only for a caller holding the internal token, which is the operator.
  *
@@ -207,6 +233,16 @@ export type PhisAddonCommandDescriptor = {
    * Absent for a command that takes none.
    */
   input?: string;
+  /**
+   * The Area the command's work belongs to, as a route's (`PhisAddonRouteAccess`): the person named with
+   * `--as` must be admitted to it by their Core roles.
+   */
+  area: PhiCmsAreaKey;
+  /**
+   * What the command asks of that person, as a route's: absent in `public` and `app`, at least Member in
+   * a staff Area.
+   */
+  requires?: PhisLevelRequirement;
 };
 
 /**
@@ -269,75 +305,14 @@ export const PhisAddonSecretFlag = {
 } as const;
 
 /**
- * Who may hand out one of this Add-on's roles.
+ * Who may cause this Add-on to create a group or change who is in one.
  *
- * Declared rather than coded, which is the whole point: the Add-on's author decides the policy, and
- * Core enforces it. A running Add-on cannot rewrite what is in a manifest the digest covers, so "the
- * Add-on decides who may grant" and "an Add-on cannot widen what it was granted" stop contradicting
- * each other.
- *
- * `siteAccess` names one of the Site's own claims; `role` names another role of this same Add-on. A
- * Site Admin may always grant any role of any Add-on, so a graph that reaches nobody still has a way in.
- */
-export type PhisAddonRoleGrantPolicy =
-  | { siteAccess: PhisSiteAccess }
-  | { role: string };
-
-/**
- * One role this Add-on defines, in its own vocabulary.
- *
- * A role answers "may this person do this at all", where there is no row yet to judge -- may they submit
- * an offering, open the agent workspace, approve somebody else's work. What may be done to a particular
- * row stays the row's question: ownership for their own, the group ladder for shared ones.
- *
- * Core never interprets the name. It stores assignments, answers `has()`, enforces `grantableBy` and
- * follows `includes`; what `reviewer` means is the Add-on's business and stays there.
+ * A requirement like a route's, asked of the acting person; the Admin always meets it, so a badly declared
+ * condition never locks a Site out of its own groups. What it may create is bounded by kind
+ * (`groups:v1`): a Company or a Project, never a Team.
  */
 export type PhisAddonGroupWriterDescriptor = {
-  /**
-   * Who may cause this Add-on to create a group or change who is in one.
-   *
-   * The same policy shape a role's `grantableBy` uses, evaluated the same way, and with the same floor:
-   * a Site Admin always may, so a badly declared condition never locks a Site out of its own groups.
-   */
-  allowedBy: PhisAddonRoleGrantPolicy;
-};
-
-export type PhisAddonRoleDescriptor = {
-  name: string;
-  description?: string;
-  grantableBy: PhisAddonRoleGrantPolicy;
-  /**
-   * Other roles of this same Add-on that holding this one implies.
-   *
-   * A role is usually a rung of a ladder: whoever runs the shop may also do what the clerk does. Without
-   * this, every grant of the upper role would have to be followed by a grant of each lower one, and a
-   * query guarded by the lower role would refuse the person running the place. With it, Core answers
-   * `has("clerk")` with yes for a holder of `manager`, in every place it asks -- a guarded query, a
-   * slot, the `roles:v1` capability, a grant policy, and the roles a Site viewer carries.
-   *
-   * Followed transitively, and only within this Add-on. What is stored is still what was granted: taking
-   * `manager` away takes what it implied with it, and an implied role is never a grant of its own. A role
-   * may not include itself, and the inclusions may not form a cycle -- two roles that imply each other
-   * are one role under two names.
-   */
-  includes?: string[];
-  /**
-   * A Site access whose holders hold this role without a grant of it.
-   *
-   * Two Add-ons that both need "whoever keeps the books" would otherwise each define a role for it, and
-   * the Site would grant the same person the same standing twice -- once per package. With this, both
-   * roles hang on the access Core already derives from its own roles (`accounting`: an Accountant or a
-   * Maintainer; `support`: a Supporter or a Maintainer), and granting that Core role once is enough. The
-   * Add-ons still do not know each other, and the role can still be granted on its own to somebody who
-   * holds no such access.
-   *
-   * Core answers `has()` with yes for a holder of the access, in every place it asks a role (a guarded
-   * query, a slot, the `roles:v1` capability, a grant policy, the roles a Site viewer carries), and what
-   * the role `includes` follows from it as from a grant. Nothing is stored: losing the access loses the
-   * role. It widens who holds the role and never narrows it.
-   */
-  impliedBy?: { siteAccess: PhisSiteAccess };
+  requires: PhisLevelRequirement;
 };
 
 /**
@@ -358,6 +333,8 @@ export type PhisAddonGroupDescriptor = {
   /** What an administrator sees in the Site's group list. */
   name: string;
   description?: string;
+  /** What the group is (`PhiSiteGroupKind`), fixed when Core first creates it. */
+  kind: PhiSiteGroupKindValue;
 };
 
 /**
@@ -462,13 +439,17 @@ export type PhisAddonManifestV1 = {
    */
   secrets?: PhisAddonSecretDescriptor[];
   /**
-   * The roles this Add-on defines. Absent means it defines none.
+   * The duties of this Add-on's ladder: at most five, each on a fixed bit 0 to 4. Absent means none.
    *
-   * Optional for the same reason `settings` is: a manifest built before the field existed had not
-   * forgotten it. A name is frozen from the first assignment -- renaming one orphans every grant that
-   * points at it, silently, because the grant is stored as text and text does not follow a rename.
+   * The ladder itself needs no declaration: every Add-on has one, keyed by its `addonId`, with the levels
+   * Member, Author, Editor and Manager. Duties are for what does not fit on it. A bit is frozen from the
+   * first grant -- grants store it -- so a duty that goes away leaves its bit unused. Labels and
+   * descriptions are written in `sourceLocale`, which a manifest declaring duties must state.
+   *
+   * Optional like every field added after the manifest version was in the wild. A stored manifest with
+   * the former `roles` is refused rather than read: roles are gone, not renamed.
    */
-  roles?: PhisAddonRoleDescriptor[];
+  duties?: PhisAddonDutyDescriptor[];
   /**
    * The groups this Add-on needs. Absent means none.
    *
@@ -483,9 +464,9 @@ export type PhisAddonManifestV1 = {
    * manifest was written. This is for the ones a Site produces as it runs: one per vendor, per team, per
    * tenant, whose number and names nobody knew in advance.
    *
-   * It stays a declaration rather than a capability an Add-on simply has, for the reason `grantableBy`
-   * exists: the manifest is covered by a digest the running code cannot rewrite, so the author states
-   * who may cause a group, and Core decides whether the condition is met. Without it, "an Add-on may
+   * It stays a declaration rather than a capability an Add-on simply has: the manifest is covered by a
+   * digest the running code cannot rewrite, so the author states who may cause a group, and Core decides
+   * whether the condition is met. Without it, "an Add-on may
    * make groups" would mean "an Add-on may make itself an authority container and fill it".
    *
    * What it may do is bounded by ownership either way: a group it creates carries its own id as the
@@ -513,10 +494,10 @@ export type PhisAddonManifestV1 = {
    * The language the texts this Add-on ships are written in, a locale key Core knows (`en`, `fr`, `pt-BR`):
    * the titles, summaries and descriptions of `products`, what it records through `translations:v1`
    * without naming a language (`@phis/contracts/products`, the source-language rule), and a billing
-   * renderer's words (`PhisBillingRendererProbe.texts`). An Add-on reads it from its package's
+   * renderer's words (`PhisBillingRendererProbe.texts`), and the labels and descriptions of its `duties`. An Add-on reads it from its package's
    * `phis.sourceLocale`, the language its Module half is written in; one without a Module half states it here.
    *
-   * Required where the manifest declares `products`, requires `translations:v1` or provides
+   * Required where the manifest declares `products` or `duties`, requires `translations:v1` or provides
    * `@phis/server/service/billing-renderer`, refused there when absent or not a locale Core knows; absent
    * elsewhere, where the Add-on ships no texts. It never stands
    * for what a person types on the Site through the Add-on's Forms: that is the Site's language, or the

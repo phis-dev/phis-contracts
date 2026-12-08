@@ -111,6 +111,11 @@
       "import": "./dist/site-groups.js",
       "default": "./dist/site-groups.js"
     },
+    "./levels": {
+      "types": "./dist/levels.d.ts",
+      "import": "./dist/levels.js",
+      "default": "./dist/levels.js"
+    },
     "./media-source": {
       "types": "./dist/media-source.d.ts",
       "import": "./dist/media-source.js",
