@@ -47,9 +47,10 @@ and change at different moments.
 @phis/contracts/timeline             the timeline entries
 ```
 
-## Unreleased
+## 0.13.0
 
-Additive, no version bump of any interface:
+A minor release because it breaks existing Add-on manifests: `name` is required and `levels` decide
+whether an Add-on has a ladder at all. No interface version changes (all stay at 1):
 
 - `billing:v1` `terms()` returns `PhisBillingTerms` (`{ dueDays }`, the Site's payment term for invoices,
   0 to `PHIS_BILLING_DUE_DAYS_MAX` = 90). Issuers compute `content.payment.dueAt` and `collection.dueDays`
