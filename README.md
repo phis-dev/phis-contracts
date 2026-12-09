@@ -55,10 +55,21 @@ Additive, no version bump of any interface:
   0 to `PHIS_BILLING_DUE_DAYS_MAX` = 90). Issuers compute `content.payment.dueAt` and `collection.dueDays`
   from it unless a person changed the term for one draft. `readPhisBillingTerms` reads the answer strictly.
   A Core or a fake Core implementing `PhisBillingCapabilityV1` must add `terms()`.
-- `PhisAddonManifestV1.name` (optional): the Add-on's display name in its `sourceLocale`, trimmed, 1 to
-  `PHIS_ADDON_NAME_MAX_LENGTH` (64) characters; shown where people pick or see the Add-on (the grants
-  "Role" column), not an identifier. `readPhisAddonName` checks it; `validatePhisAddonManifestAccess`
-  reports a malformed one. Existing manifests without it stay valid.
+- `PhisAddonManifestV1.name` (required, no fallback): the Add-on's display name in its `sourceLocale`,
+  trimmed, 1 to `PHIS_ADDON_NAME_MAX_LENGTH` (64) characters; shown wherever people pick or see the Add-on
+  (the grants "Role" column), not an identifier. `readPhisAddonName` checks it and reports a missing
+  name as an issue (`name: is required`); `validatePhisAddonManifestAccess` includes it, and Core refuses to
+  install a manifest without it. Manifests without a `name` are no longer valid.
+- Add-on settings on Core's Site route: `GET /api/site/addons/{scope}/{name}/settings` answers
+  `PhisAddonSettingsResponse` (`{ settings: PhisAddonSettingView[] }`; a view is the declared descriptor
+  plus `value`, the stored value, else the declared default, else `null`, and `required`, a setting without
+  a default that keeps the Add-on from being ready until answered). `PUT` takes `PhisAddonSettingsUpdate`,
+  a flat body of one key per setting (`Record<string, string | number | boolean | null>`): a partial update,
+  names not in it stay as they are, `null` clears a setting so the declared default applies again.
+- `PhiLadderStanding.inactiveReason` (`PhiLadderInactiveReason | null`): why a person's grants on a ladder
+  do not count as granted. `"staff"`: not Staff on the Site (no Core role, own or a Team's, or a disabled
+  membership); `"role"`: without the Area role the ladder needs; `"level"`: granted a level the ladder no
+  longer offers, which counts as a lower one. `null` where the grants count.
 
 Breaking for Add-ons that ask for levels without declaring them:
 
