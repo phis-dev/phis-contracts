@@ -23,9 +23,10 @@ test("billing terms are exported with the Add-on index", () => {
   assert.equal(typeof index.readPhisAddonName, "function");
 });
 
-test("Add-on name: optional, trimmed, 1 to 64 characters", () => {
+test("Add-on name: required, trimmed, 1 to 64 characters", () => {
   assert.equal(PHIS_ADDON_NAME_MAX_LENGTH, 64);
-  assert.deepEqual(readPhisAddonName(undefined), { name: undefined, issues: [] });
+  assert.equal(readPhisAddonName(undefined).name, undefined);
+  assert.ok(readPhisAddonName(undefined).issues.length > 0);
   assert.equal(readPhisAddonName("Shop").name, "Shop");
   assert.equal(readPhisAddonName("x".repeat(64)).issues.length, 0);
   for (const bad of ["", " ", " Shop", "Shop ", "x".repeat(65), 5, null]) {
@@ -33,9 +34,9 @@ test("Add-on name: optional, trimmed, 1 to 64 characters", () => {
   }
 });
 
-test("the manifest validator reports a bad name and accepts a manifest without one", () => {
+test("the manifest validator reports a bad name and refuses a manifest without one", () => {
   const base = { addonId: "@phis/shop" };
-  assert.deepEqual(validatePhisAddonManifestAccess(base), []);
+  assert.ok(validatePhisAddonManifestAccess(base).some((issue) => /^name: is required/u.test(issue)));
   assert.deepEqual(validatePhisAddonManifestAccess({ ...base, name: "Shop" }), []);
   const issues = validatePhisAddonManifestAccess({ ...base, name: "  " });
   assert.ok(issues.some((issue) => issue.startsWith("name:")));

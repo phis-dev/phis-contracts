@@ -89,6 +89,20 @@ export const PHI_BASE_ROLE_MASK = PHI_BASE_ROLE_OPTIONS.reduce((mask, option) =>
 export const PHI_TEAM_GRANTABLE_ROLE_MASK =
   PHI_BASE_ROLE_MASK & ~(PhiBaseRole.Admin | PhiBaseRole.Maintainer | PhiBaseRole.Staff);
 
+/**
+ * Whether a set of Core role flags holds Admin together with any other Core role (Staff included). A Site
+ * Admin holds no other Core role -- Admin passes every role check already -- so no write of a person's own
+ * Core roles may store such a set: Core refuses it (`admin_exclusive`), nothing normalises it.
+ */
+export function isPhiAdminExclusiveViolation(flags: unknown): boolean {
+  return (
+    typeof flags === "number" &&
+    Number.isInteger(flags) &&
+    (flags & PhiBaseRole.Admin) !== 0 &&
+    (flags & PHI_BASE_ROLE_MASK & ~PhiBaseRole.Admin) !== 0
+  );
+}
+
 /** Whether a set of Core role flags makes somebody Staff: any Core role does. */
 export function isPhiStaffRoleFlags(flags: unknown): boolean {
   return typeof flags === "number" && Number.isInteger(flags) && flags > 0 && (flags & PHI_BASE_ROLE_MASK) !== 0;

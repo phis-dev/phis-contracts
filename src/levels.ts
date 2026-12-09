@@ -811,11 +811,22 @@ export type PhiCoreRoleStanding = {
   origins: readonly { origin: PhiGrantOrigin; flags: number }[];
 };
 
-/** A person's standing on one ladder: the effective level and duties, and what each origin gives. */
+/**
+ * Why a person's grants on a ladder do not count as granted: `"staff"` -- not Staff on the Site (no Core role,
+ * own or a Team's, or a disabled membership), `"role"` -- without the Area role the ladder needs, `"level"` --
+ * granted a level the ladder no longer offers, which counts as a lower one.
+ */
+export type PhiLadderInactiveReason = "staff" | "role" | "level";
+
+/**
+ * A person's standing on one ladder: the effective level and duties, and what each origin gives.
+ * `inactiveReason` is null where the grants count as granted.
+ */
 export type PhiLadderStanding = {
   ladder: PhiLadderKey;
   level: number;
   duties: number;
+  inactiveReason: PhiLadderInactiveReason | null;
   origins: readonly ({ origin: PhiGrantOrigin } & PhiLadderStandingValue)[];
 };
 

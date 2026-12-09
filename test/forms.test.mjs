@@ -305,3 +305,24 @@ test("a refusal template takes dotted params and refuses what is no answer path"
   assert.throws(() => parsePhiFormDescriptor(errors(["0.label"])), /dotted path/u);
   assert.throws(() => parsePhiFormDescriptor(errors(["document..state"])), /dotted path/u);
 });
+
+test("an option carries a condition on the Form's values, and refuses any other source", () => {
+  const when = { source: "form", valuePath: "roles", operator: "contains", value: "editor" };
+  const [field] = parsePhiFormDescriptor(form({
+    options: [{ value: "admin", label: label("admin", "Admin"), disabledWhen: when }, { value: "editor", label: label("editor", "Editor") }],
+  })).fields;
+  assert.equal(field.options[0].disabledWhen.valuePath, "roles");
+  assert.equal(field.options[0].disabledWhen.operator, "contains");
+  assert.equal(field.options[0].disabledWhen.value, "editor");
+  assert.equal("disabledWhen" in field.options[1], false);
+  for (const bad of [
+    { source: "controller", controllerAddress: { packageName: "@phis/x", controllerId: "c" }, valuePath: "a", operator: "truthy" },
+    { source: "row", valuePath: "a", operator: "truthy" },
+    { source: "form", valuePath: "other", operator: "optionFlag", flag: 1 },
+    { nonsense: true },
+  ]) {
+    assert.throws(() => parsePhiFormDescriptor(form({
+      options: [{ value: "a", label: label("a", "A"), disabledWhen: bad }],
+    })));
+  }
+});

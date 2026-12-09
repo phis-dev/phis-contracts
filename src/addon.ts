@@ -43,11 +43,11 @@ export const PHIS_ADDON_ABI_VERSION = 1 as const;
 export const PHIS_ADDON_NAME_MAX_LENGTH = 64;
 
 /**
- * Reads `PhisAddonManifestV1.name` strictly. `undefined` is valid (the field is optional); anything else
- * must be a string that is already trimmed and 1 to `PHIS_ADDON_NAME_MAX_LENGTH` characters.
+ * Reads `PhisAddonManifestV1.name` strictly. It is required: it must be a string that is already
+ * trimmed and 1 to `PHIS_ADDON_NAME_MAX_LENGTH` characters.
  */
 export function readPhisAddonName(value: unknown, where = "name"): { name: string | undefined; issues: string[] } {
-  if (value === undefined) return { name: undefined, issues: [] };
+  if (value === undefined) return { name: undefined, issues: [`${where}: is required (the Add-on's display name)`] };
   if (typeof value !== "string") return { name: undefined, issues: [`${where}: must be a string`] };
   if (value !== value.trim()) return { name: undefined, issues: [`${where}: must be trimmed`] };
   if (value.length < 1 || value.length > PHIS_ADDON_NAME_MAX_LENGTH) {
@@ -293,6 +293,30 @@ export type PhisAddonSettingDescriptor = {
 };
 
 /**
+ * One declared setting as `GET /api/site/addons/{scope}/{name}/settings` answers it: the descriptor with what the
+ * Site has now. `value` is the stored value, else the declared default, else null; `required` marks a setting
+ * without a default, which keeps the Add-on from being ready until it is answered. `description` and
+ * `default` are as declared (the Add-on's source language), null where none.
+ */
+export type PhisAddonSettingView = {
+  name: string;
+  type: PhisAddonSettingDescriptor["type"];
+  description: string | null;
+  default: string | number | boolean | null;
+  value: string | number | boolean | null;
+  required: boolean;
+};
+
+/** The answer of `GET /api/site/addons/{scope}/{name}/settings`. */
+export type PhisAddonSettingsResponse = { settings: PhisAddonSettingView[] };
+
+/**
+ * The body of `PUT /api/site/addons/{scope}/{name}/settings`: one key per setting, a partial update. A name not in it is left
+ * as it is; `null` clears the setting so the declared default applies again.
+ */
+export type PhisAddonSettingsUpdate = Record<string, string | number | boolean | null>;
+
+/**
  * One secret this Add-on reads through `secrets:v1`, by the name and scope it reads it under.
  *
  * Declared so the operator learns from the manifest rather than from a README what to set, and so a
@@ -411,13 +435,11 @@ export type PhisAddonManifestV1 = {
   packageName: string;
   /**
    * The Add-on's display name, written in its `sourceLocale`: trimmed, 1 to `PHIS_ADDON_NAME_MAX_LENGTH`
-   * characters. Shown where people pick or see the Add-on (for example the "Role" column of the grants
-   * page). It is not an identifier: `addonId` is. Absent: those places fall back to `addonId`.
-   *
-   * Optional for the reason `settings` is: it arrived after the manifest version was in the wild.
-   * Strictly checked where present (`readPhisAddonName`).
+   * characters. Required. Shown wherever people pick or see the Add-on (for example the "Role" column
+   * of the grants page, or an Add-on id in a Table). It is not an identifier: `addonId` is. Core refuses
+   * to install a manifest without it (`readPhisAddonName`).
    */
-  name?: string;
+  name: string;
   packageVersion: string;
   serverAbi: string;
   capabilities: PhisAddonCapabilityDescriptor[];

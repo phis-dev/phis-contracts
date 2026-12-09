@@ -199,6 +199,13 @@ export type PhiFormValidationRuleDescriptor = {
  * group are listed under (texts compared as the field shows them). `preview`, `separator`, `parentValue`
  * and `flags` are `PhiControlOption`'s.
  *
+ * `disabledWhen` is the option's own condition: where it holds, the option is shown but cannot be chosen,
+ * as `disabled` does always. Same runtime condition syntax as a field's, reading the Form's values
+ * (`source: "form"` only; `optionFlag` is a field's operator and is refused here) -- a role list whose
+ * "admin" entry is out of reach while another role is checked says `{ source: "form", valuePath: "roles",
+ * operator: "contains", value: "editor" }`. A value already chosen is not removed by it; the Form's own
+ * validation, or the one receiving the values, answers for a refused combination.
+ *
  * `value` is a text or a finite number, and all options of one field hold the same kind -- the kind the
  * field's value then has, submitted as written, so a field choosing a count submits `3` and not `"3"`.
  * Said on the option and not as a `valueType` of the field, because the option's value is what is stored
@@ -212,6 +219,7 @@ export type PhiFormOptionDescriptor = Omit<
   label: PhiFormTextDescriptor;
   description?: PhiFormTextDescriptor;
   group?: PhiFormTextDescriptor;
+  disabledWhen?: PhiRuntimeConditionExpression;
 };
 
 /**
@@ -662,6 +670,7 @@ function readOption(value: unknown, path: string): PhiFormOptionDescriptor {
   const preview = readOptionPreview(value.preview, `${path}.preview`);
   const group = value.group == null ? undefined : readTextDescriptor(value.group, `${path}.group`);
   const parentValue = value.parentValue == null ? undefined : readOptionValue(value.parentValue, `${path}.parentValue`);
+  const disabledWhen = readOptionCondition(value.disabledWhen, `${path}.disabledWhen`);
   return {
     value: readOptionValue(value.value, `${path}.value`),
     label: readTextDescriptor(value.label, `${path}.label`),
@@ -675,7 +684,20 @@ function readOption(value: unknown, path: string): PhiFormOptionDescriptor {
     separator: readOptionSeparator(value.separator, `${path}.separator`),
     ...(parentValue !== undefined ? { parentValue } : {}),
     flags: readOptionFlags(value.flags, `${path}.flags`),
+    ...(disabledWhen ? { disabledWhen } : {}),
   };
+}
+
+function readOptionCondition(value: unknown, path: string) {
+  if (value == null) return undefined;
+  const expression = readPhiRuntimeConditionExpression(value);
+  if (!expression) throw new Error(`${path} must be a valid runtime condition expression.`);
+  for (const condition of collectPhiRuntimeValueConditions(expression)) {
+    if (condition.source !== "form" || condition.operator === "optionFlag") {
+      throw new Error(`${path} may read only the Form's values (source "form"), and not with optionFlag.`);
+    }
+  }
+  return expression;
 }
 
 /** An option's value: a non-empty text, trimmed, or a finite number. */

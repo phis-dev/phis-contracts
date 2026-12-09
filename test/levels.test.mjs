@@ -217,6 +217,7 @@ test("a subject meets a requirement under the Admin and Manager rules", () => {
 function manifest(overrides = {}) {
   return {
     addonId: SHOP,
+    name: "Shop",
     sourceLocale: "en",
     levels: 15,
     duties: [duty(0, "Invoicing")],
@@ -446,10 +447,10 @@ test("a manifest without levels has no ladder: no duties, no condition on it", (
   assert.match(issues, /duties: a ladder's duties need its levels/u);
   assert.match(issues, /ladder @phis\/shop is not one this declaration may name/u);
   const plain = levels.validatePhisAddonManifestAccess({
-    addonId: "@phis/github", apiRoutes: [{ id: "hook", auth: "internal" }, { id: "account", auth: "site-user", area: "app" }],
+    addonId: "@phis/github", name: "GitHub", apiRoutes: [{ id: "hook", auth: "internal" }, { id: "account", auth: "site-user", area: "app" }],
   });
   assert.deepEqual(plain, [], "an Add-on asking for no level needs no ladder");
-  assert.match(levels.validatePhisAddonManifestAccess({ addonId: "@phis/github", duties: [] }).join("\n"), /duties: a ladder's duties need its levels/u);
+  assert.match(levels.validatePhisAddonManifestAccess({ addonId: "@phis/github", name: "GitHub", duties: [] }).join("\n"), /duties: a ladder's duties need its levels/u);
 });
 
 test("a manifest asks only for levels it offers, and offers Member", () => {
