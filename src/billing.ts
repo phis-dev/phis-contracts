@@ -737,6 +737,47 @@ export interface PhisBillingCapabilityV1 {
   }): Promise<PhisBillingDocument>;
   /** The open series this Add-on may number from. */
   listSeries(): Promise<readonly PhisBillingNumberSeries[]>;
+  /**
+   * The Site's payment term for invoices: the whole days from an invoice's issue to its due date. An issuer
+   * computes `content.payment.dueAt` and `collection.dueDays` from it, unless a person changed the term for
+   * that one draft. Readable by every caller that requires the capability, without an acting user.
+   */
+  terms(): Promise<PhisBillingTerms>;
+}
+
+/** The longest payment term of an invoice in days, as `payments:v1` bounds `dueDays` (0 to 90). */
+export const PHIS_BILLING_DUE_DAYS_MAX = 90;
+
+/**
+ * The Site's billing terms (`PhisBillingCapabilityV1.terms`).
+ *
+ * `dueDays`: whole days from an invoice's issue to its due date, 0 to `PHIS_BILLING_DUE_DAYS_MAX`. It is
+ * the default of the Site, not a promise about a document: a person may change it for one draft, and the
+ * issuer states the result in `content.payment.dueAt` and `collection.dueDays`.
+ */
+export type PhisBillingTerms = {
+  dueDays: number;
+};
+
+/**
+ * Reads the answer of `terms()` strictly: an object with exactly `dueDays`, a whole number 0 to
+ * `PHIS_BILLING_DUE_DAYS_MAX`. Returns the terms and the issues found (empty where it is well-formed;
+ * `terms` is `null` otherwise).
+ */
+export function readPhisBillingTerms(value: unknown): { terms: PhisBillingTerms | null; issues: string[] } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { terms: null, issues: ["terms: must be an object"] };
+  }
+  const issues: string[] = [];
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "dueDays") issues.push(`terms.${key}: unknown field`);
+  }
+  const dueDays = record.dueDays;
+  if (typeof dueDays !== "number" || !Number.isInteger(dueDays) || dueDays < 0 || dueDays > PHIS_BILLING_DUE_DAYS_MAX) {
+    issues.push(`terms.dueDays: must be a whole number of days, 0 to ${PHIS_BILLING_DUE_DAYS_MAX}`);
+  }
+  return issues.length > 0 ? { terms: null, issues } : { terms: { dueDays: dueDays as number }, issues };
 }
 
 /**

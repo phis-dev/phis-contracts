@@ -107,7 +107,7 @@ test("the Core role options are one list with Staff, each bit once", () => {
   assert.equal(access.PHI_TEAM_GRANTABLE_ROLE_MASK & PhiBaseRole.Admin, 0);
   assert.equal(access.PHI_TEAM_GRANTABLE_ROLE_MASK & PhiBaseRole.Maintainer, 0);
   assert.notEqual(access.PHI_TEAM_GRANTABLE_ROLE_MASK & PhiBaseRole.Accountant, 0);
-  assert.notEqual(access.PHI_TEAM_GRANTABLE_ROLE_MASK & PhiBaseRole.Staff, 0);
+  assert.equal(access.PHI_TEAM_GRANTABLE_ROLE_MASK & PhiBaseRole.Staff, 0);
   assert.equal(access.isPhiStaffRoleFlags(PhiBaseRole.Staff), true);
   assert.equal(access.isPhiStaffRoleFlags(0), false);
   assert.equal(access.isPhiStaffRoleFlags(1 << 12), false);
@@ -156,7 +156,7 @@ test("duties: at most five, bits 0 to 4, each bit and label once", () => {
 /* Conditions                                                                                     */
 /* ---------------------------------------------------------------------------------------------- */
 
-const ladders = new Map([[SHOP, new Set([0, 2])]]);
+const ladders = new Map([[SHOP, { levels: 15, duties: new Set([0, 2]) }]]);
 
 test("a requirement is a non-empty any-of list of a level or a declared duty on a known ladder", () => {
   const read = (value) => levels.readPhisLevelRequirement(value, ladders, "requires");
@@ -171,6 +171,9 @@ test("a requirement is a non-empty any-of list of a level or a declared duty on 
   assert.match(read([{ ladder: "@phis/licenses", minLevel: "member" }]).issues[0], /not one this declaration may name/u);
   assert.match(read([{ ladder: SHOP, role: "clerk" }]).issues[0], /roles are gone/u);
   assert.match(read([{ ladder: SHOP, duty: 0 }, { ladder: SHOP, duty: 0 }]).issues[0], /the same condition twice/u);
+  const memberAndManager = new Map([[SHOP, { levels: 1 | 8, duties: new Set() }]]);
+  assert.match(levels.readPhisLevelRequirement([{ ladder: SHOP, minLevel: "editor" }], memberAndManager, "requires").issues[0], /@phis\/shop does not offer editor/u);
+  assert.deepEqual(levels.readPhisLevelRequirement([{ ladder: SHOP, minLevel: "manager" }], memberAndManager, "requires").issues, []);
 });
 
 test("routes and commands in Public or App ask for no level; in a staff Area they must", () => {
@@ -215,6 +218,7 @@ function manifest(overrides = {}) {
   return {
     addonId: SHOP,
     sourceLocale: "en",
+    levels: 15,
     duties: [duty(0, "Invoicing")],
     apiRoutes: [
       { id: "account.orders", auth: "site-user", area: "app" },
@@ -352,12 +356,13 @@ test("a Team grant gives min(maxLevel, Team level) and the duties whose minimum 
   assert.deepEqual(levels.combinePhiLadderStandings([{ level: L.Author, duties: 1 }, { level: L.Editor, duties: 4 }, { level: 2, duties: 64 }]), { level: L.Editor, duties: 5 });
 });
 
-test("Team grants never carry Admin, Maintainer or Manager, and name each ladder and duty once", () => {
-  const read = (value) => levels.readPhiTeamGrants(value, new Map([[SHOP, new Set([0, 2])]]));
+test("Team grants never carry Admin, Maintainer, Staff or Manager, and name each ladder and duty once", () => {
+  const read = (value) => levels.readPhiTeamGrants(value, new Map([[SHOP, { levels: 15, duties: new Set([0, 2]) }]]));
   const valid = { groupId: 4, coreRoleFlags: PhiBaseRole.Accountant, ladders: [{ ladder: SHOP, maxLevel: L.Editor, duties: [{ duty: 2, minTeamLevel: L.Member }] }] };
   assert.deepEqual(read(valid).grants, valid);
-  assert.match(read({ ...valid, coreRoleFlags: PhiBaseRole.Admin }).issues[0], /never carries Admin or Maintainer/u);
-  assert.match(read({ ...valid, coreRoleFlags: PhiBaseRole.Maintainer | PhiBaseRole.Accountant }).issues[0], /never carries Admin or Maintainer/u);
+  assert.match(read({ ...valid, coreRoleFlags: PhiBaseRole.Admin }).issues[0], /never carries Admin, Maintainer or Staff/u);
+  assert.match(read({ ...valid, coreRoleFlags: PhiBaseRole.Maintainer | PhiBaseRole.Accountant }).issues[0], /never carries Admin, Maintainer or Staff/u);
+  assert.match(read({ ...valid, coreRoleFlags: PhiBaseRole.Staff | PhiBaseRole.Accountant }).issues[0], /never carries Admin, Maintainer or Staff/u, "every member is Staff already");
   assert.match(read({ ...valid, ladders: [{ ...valid.ladders[0], maxLevel: L.Manager }] }).issues[0], /never carries Manager/u);
   assert.match(read({ ...valid, ladders: [valid.ladders[0], valid.ladders[0]] }).issues[0], /granted twice/u);
   assert.match(read({ ...valid, ladders: [{ ...valid.ladders[0], duties: [{ duty: 1, minTeamLevel: 1 }] }] }).issues[0], /duty 1 is not one @phis\/shop declares/u);
@@ -365,7 +370,7 @@ test("Team grants never carry Admin, Maintainer or Manager, and name each ladder
 });
 
 test("a personal grant carries a level of at least Member and declared duties", () => {
-  const known = new Map([[SHOP, new Set([0])]]);
+  const known = new Map([[SHOP, { levels: 15, duties: new Set([0]) }]]);
   assert.deepEqual(levels.readPhiLadderGrant({ ladder: SHOP, level: L.Manager, duties: 1 }, known).grant, { ladder: SHOP, level: L.Manager, duties: 1 });
   assert.match(levels.readPhiLadderGrant({ ladder: SHOP, level: 0, duties: 1 }, known).issues[0], /grant.level/u);
   assert.match(levels.readPhiLadderGrant({ ladder: SHOP, level: 1, duties: 2 }, known).issues[0], /duty 1 is not one/u);
@@ -391,4 +396,75 @@ test("levels:v1 replaces roles:v1, and /addon re-exports /levels", () => {
   assert.equal(levels.readPhisLevelName(15), "manager");
   assert.equal(levels.readPhisLevelName(2), null);
   assert.equal(levels.PHI_LADDER_GRANTABLE_LEVEL_MAX, L.Editor);
+});
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Offered levels                                                                                 */
+/* ---------------------------------------------------------------------------------------------- */
+
+test("offered levels are flags, one per level: the bit each level adds to the one below", () => {
+  assert.deepEqual(levels.PhisLadderLevels, { Member: 1, Author: 2, Editor: 4, Manager: 8 });
+  assert.equal(levels.PHIS_LADDER_LEVELS_ALL, 15);
+  assert.deepEqual([L.Member, L.Author, L.Editor, L.Manager].map(levels.phisLadderLevelFlag), [1, 2, 4, 8]);
+  assert.equal(levels.phisLadderLevelFlag(2), 0, "2 is no level");
+  assert.equal(levels.phisLadderLevelFlag(16), 0);
+  assert.equal(addonIndex.readPhisAddonLevels, levels.readPhisAddonLevels);
+});
+
+test("a declaration is absent (no ladder) or 1 to 15 with Member, nothing else", () => {
+  assert.deepEqual(levels.readPhisAddonLevels(undefined), { levels: 0, issues: [] });
+  assert.deepEqual(levels.readPhisAddonLevels(1 | 8), { levels: 9, issues: [] });
+  assert.deepEqual(levels.readPhisAddonLevels(15), { levels: 15, issues: [] });
+  assert.match(levels.readPhisAddonLevels(8).issues[0], /must include Member/u);
+  assert.match(levels.readPhisAddonLevels(4 | 8).issues[0], /must include Member/u);
+  for (const bad of [0, 16, -1, 1.5, "15", null, [1], { member: true }]) {
+    const read = levels.readPhisAddonLevels(bad);
+    assert.equal(read.levels, 0, JSON.stringify(bad));
+    assert.equal(read.issues.length, 1, JSON.stringify(bad));
+  }
+});
+
+test("a level counts as the highest offered level not above it", () => {
+  const memberEditor = 1 | 4;
+  assert.equal(levels.phisEffectiveLadderLevel(L.Manager, memberEditor), L.Editor);
+  assert.equal(levels.phisEffectiveLadderLevel(L.Editor, memberEditor), L.Editor);
+  assert.equal(levels.phisEffectiveLadderLevel(L.Author, memberEditor), L.Member);
+  assert.equal(levels.phisEffectiveLadderLevel(L.Member, memberEditor), L.Member);
+  assert.equal(levels.phisEffectiveLadderLevel(L.Editor, 1 | 8), L.Member);
+  assert.equal(levels.phisEffectiveLadderLevel(L.Manager, 15), L.Manager);
+  assert.equal(levels.phisEffectiveLadderLevel(L.Manager, 0), 0, "a ladder offering nothing gives nothing");
+  assert.equal(levels.phisEffectiveLadderLevel(0, 15), 0);
+  assert.equal(levels.isPhisLadderLevelOffered(memberEditor, L.Editor), true);
+  assert.equal(levels.isPhisLadderLevelOffered(memberEditor, L.Author), false);
+  assert.equal(levels.isPhisLadderLevelOffered(memberEditor, 4), false, "4 is no level");
+  assert.deepEqual(levels.phisOfferedLadderLevels(1 | 8), [L.Member, L.Manager]);
+});
+
+test("a manifest without levels has no ladder: no duties, no condition on it", () => {
+  const { levels: _omitted, ...rest } = manifest();
+  const issues = levels.validatePhisAddonManifestAccess(rest).join("\n");
+  assert.match(issues, /duties: a ladder's duties need its levels/u);
+  assert.match(issues, /ladder @phis\/shop is not one this declaration may name/u);
+  const plain = levels.validatePhisAddonManifestAccess({
+    addonId: "@phis/github", apiRoutes: [{ id: "hook", auth: "internal" }, { id: "account", auth: "site-user", area: "app" }],
+  });
+  assert.deepEqual(plain, [], "an Add-on asking for no level needs no ladder");
+  assert.match(levels.validatePhisAddonManifestAccess({ addonId: "@phis/github", duties: [] }).join("\n"), /duties: a ladder's duties need its levels/u);
+});
+
+test("a manifest asks only for levels it offers, and offers Member", () => {
+  const issues = levels.validatePhisAddonManifestAccess(manifest({ levels: 1 | 8 })).join("\n");
+  assert.match(issues, /commands\[0\] \("order.cancel"\)\.requires\[0\]: @phis\/shop does not offer editor/u);
+  assert.match(issues, /does not offer editor/u);
+  assert.match(levels.validatePhisAddonManifestAccess(manifest({ levels: 4 })).join("\n"), /levels: must include Member/u);
+  assert.deepEqual(levels.validatePhisAddonManifestAccess(manifest({ levels: 1 | 4 | 8 })), []);
+});
+
+test("an Add-on's known ladder comes from its manifest's levels and duties", () => {
+  assert.deepEqual(levels.phisAddonKnownLadders({ addonId: SHOP }), new Map());
+  assert.deepEqual(levels.phisAddonKnownLadders({ addonId: SHOP, levels: 8 }), new Map(), "malformed is none");
+  assert.deepEqual(
+    levels.phisAddonKnownLadders({ addonId: SHOP, levels: 13, duties: [{ bit: 2 }] }),
+    new Map([[SHOP, { levels: 13, duties: new Set([2]) }]]),
+  );
 });

@@ -47,6 +47,46 @@ and change at different moments.
 @phis/contracts/timeline             the timeline entries
 ```
 
+## Unreleased
+
+Additive, no version bump of any interface:
+
+- `billing:v1` `terms()` returns `PhisBillingTerms` (`{ dueDays }`, the Site's payment term for invoices,
+  0 to `PHIS_BILLING_DUE_DAYS_MAX` = 90). Issuers compute `content.payment.dueAt` and `collection.dueDays`
+  from it unless a person changed the term for one draft. `readPhisBillingTerms` reads the answer strictly.
+  A Core or a fake Core implementing `PhisBillingCapabilityV1` must add `terms()`.
+- `PhisAddonManifestV1.name` (optional): the Add-on's display name in its `sourceLocale`, trimmed, 1 to
+  `PHIS_ADDON_NAME_MAX_LENGTH` (64) characters; shown where people pick or see the Add-on (the grants
+  "Role" column), not an identifier. `readPhisAddonName` checks it; `validatePhisAddonManifestAccess`
+  reports a malformed one. Existing manifests without it stay valid.
+
+Breaking for Add-ons that ask for levels without declaring them:
+
+- `PhisAddonManifestV1.levels` (optional): the levels the Add-on's ladder offers, as `PhisLadderLevels`
+  flags -- each level by the bit it adds to the one below (Member 1, Author 2, Editor 4, Manager 8), so
+  Member, Editor and Manager is 13 and all four 15. Member is in every declared set (`readPhisAddonLevels`
+  refuses a set without it, and anything but a whole number 1 to 15). **Absent is no ladder**: the Add-on
+  asks for no level, declares no `duties` (`duties` without `levels` is refused), nobody is granted
+  anything on it and it does not appear where levels are granted. `validatePhisAddonManifestAccess` also
+  refuses a condition (`requires`, `alsoAllowedBy`, `groupWriter.requires`, a slot's `requires`) asking
+  for a level the ladder does not offer. A manifest that asks for levels without declaring `levels` is now
+  refused; every first-party Add-on that asks for levels declares them (Shop 13, Licenses 13, Products 5,
+  Marketplace 9, Releases 9).
+- `PhisKnownLadders` maps a ladder key to `PhisKnownLadder` (`{ levels, duties }`) instead of a set of duty
+  bits; `phisAddonKnownLadders(manifest)` builds an Add-on's own entry (empty without `levels`).
+- `isPhisLadderLevelOffered`, `phisEffectiveLadderLevel` (a stored level counts as the highest offered
+  level not above it, so a grant of a level the ladder stopped offering keeps the ones below),
+  `phisOfferedLadderLevels`, `phisLadderLevelFlag`, `PHIS_LADDER_LEVELS_ALL`. `readPhiLadderGrant` and
+  `readPhiTeamGrants` stay shape readers: whether a ladder offers a level is the granting side's decision
+  (Core answers `409 level_not_offered`).
+
+Narrowing:
+
+- `PHI_TEAM_GRANTABLE_ROLE_MASK` excludes Staff as well as Admin and Maintainer. Every member of a Team is
+  Staff already (joining one makes the account Staff), so a Team carrying Staff said nothing.
+  `readPhiTeamGrants` refuses `coreRoleFlags` with the Staff bit ("a Team never carries Admin, Maintainer
+  or Staff"), so a Team save with it is refused. A Team stored with the bit before this needs it cleared.
+
 ## Before the v1 release, interface versions stay at 1
 
 `PHIS_SERVICE_INTERFACE_VERSIONS` and `PHIS_SERVICE_INTERFACE_DIGESTS` in `@phis/contracts/addon` are not
@@ -415,8 +455,8 @@ Each side keeps its own viewer type and passes a projection onto `PhiAccessSubje
 adopts the other's shape.
 
 Core roles: `PhiBaseRole`, separate bits, no ladder; `PHI_BASE_ROLE_OPTIONS` is the one list both sides
-offer and save from (Staff included), `PHI_TEAM_GRANTABLE_ROLE_MASK` what a Team may carry (never Admin or
-Maintainer). Ladders: `PhiViewerLevelClaim` (`{ ladder, level, duties }`, the effective standing) and the
+offer and save from (Staff included), `PHI_TEAM_GRANTABLE_ROLE_MASK` what a Team may carry (never Admin,
+Maintainer or Staff -- every member of a Team is Staff already). Ladders: `PhiViewerLevelClaim` (`{ ladder, level, duties }`, the effective standing) and the
 policy kind `levels` (`{ ladder, minLevel?, duties? }`), both keyed by a provider-neutral `PhiLadderKey`
 (`@phis/shop`, later `@phis/server/core:<qualifier>`). `getPhiViewerLevel`, `getPhiViewerDuties`,
 `hasPhiLevel` and `hasPhiDuty` apply the two rules every ladder shares: the Admin holds everything, a
@@ -545,7 +585,9 @@ carries rights, and a value this release does not name reads as none (`readPhiSi
 
 ## `/levels`
 
-Ladders: levels and at most five duties (`PhisAddonDutyDescriptor`, `readPhisAddonDuties`), the
+Ladders: the levels a ladder offers (`PhisLadderLevels` flags, `readPhisAddonLevels`; no declaration is no
+ladder; `phisEffectiveLadderLevel` counts a grant as the highest offered level not above it) and at most
+five duties (`PhisAddonDutyDescriptor`, `readPhisAddonDuties`), the
 conditions that ask for them (`PhisLevelCondition`, `PhisLevelRequirement`, `readPhisLevelRequirement`,
 `readPhisAddonAreaAccess`, `meetsPhisLevelRequirement`, `validatePhisAddonManifestAccess`), and the shapes
 of Core's grant routes: a person's own grant (`PhiLadderGrant`), what a Team carries (`PhiTeamGrants`:

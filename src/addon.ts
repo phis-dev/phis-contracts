@@ -39,6 +39,22 @@ import type { PhisAddonSchemaDescriptor } from "./schema.js";
 
 export const PHIS_ADDON_MANIFEST_VERSION = 1 as const;
 export const PHIS_ADDON_ABI_VERSION = 1 as const;
+/** The longest `PhisAddonManifestV1.name`, in characters. */
+export const PHIS_ADDON_NAME_MAX_LENGTH = 64;
+
+/**
+ * Reads `PhisAddonManifestV1.name` strictly. `undefined` is valid (the field is optional); anything else
+ * must be a string that is already trimmed and 1 to `PHIS_ADDON_NAME_MAX_LENGTH` characters.
+ */
+export function readPhisAddonName(value: unknown, where = "name"): { name: string | undefined; issues: string[] } {
+  if (value === undefined) return { name: undefined, issues: [] };
+  if (typeof value !== "string") return { name: undefined, issues: [`${where}: must be a string`] };
+  if (value !== value.trim()) return { name: undefined, issues: [`${where}: must be trimmed`] };
+  if (value.length < 1 || value.length > PHIS_ADDON_NAME_MAX_LENGTH) {
+    return { name: undefined, issues: [`${where}: must be 1 to ${PHIS_ADDON_NAME_MAX_LENGTH} characters`] };
+  }
+  return { name: value, issues: [] };
+}
 
 /**
  * Who reaches a route at all, before any level is asked.
@@ -393,6 +409,15 @@ export type PhisAddonManifestV1 = {
   manifestVersion: typeof PHIS_ADDON_MANIFEST_VERSION;
   addonId: string;
   packageName: string;
+  /**
+   * The Add-on's display name, written in its `sourceLocale`: trimmed, 1 to `PHIS_ADDON_NAME_MAX_LENGTH`
+   * characters. Shown where people pick or see the Add-on (for example the "Role" column of the grants
+   * page). It is not an identifier: `addonId` is. Absent: those places fall back to `addonId`.
+   *
+   * Optional for the reason `settings` is: it arrived after the manifest version was in the wild.
+   * Strictly checked where present (`readPhisAddonName`).
+   */
+  name?: string;
   packageVersion: string;
   serverAbi: string;
   capabilities: PhisAddonCapabilityDescriptor[];
@@ -439,12 +464,23 @@ export type PhisAddonManifestV1 = {
    */
   secrets?: PhisAddonSecretDescriptor[];
   /**
+   * The levels this Add-on's ladder offers, as `PhisLadderLevels` flags (Member 1, Author 2, Editor 4,
+   * Manager 8), Member always among them: exactly the levels its routes, commands, queries, slots and
+   * Module pages ask for, plus Member. The ladder is keyed by `addonId`.
+   *
+   * Absent means no ladder at all: the Add-on asks for no level and declares no `duties`, nobody is granted
+   * anything on it, and it does not appear where levels are granted. A level the ladder does not offer is
+   * not granted; a grant of one it stopped offering counts as the highest offered level below it.
+   * Strictly checked where present (`readPhisAddonLevels`).
+   */
+  levels?: number;
+  /**
    * The duties of this Add-on's ladder: at most five, each on a fixed bit 0 to 4. Absent means none.
    *
-   * The ladder itself needs no declaration: every Add-on has one, keyed by its `addonId`, with the levels
-   * Member, Author, Editor and Manager. Duties are for what does not fit on it. A bit is frozen from the
-   * first grant -- grants store it -- so a duty that goes away leaves its bit unused. Labels and
-   * descriptions are written in `sourceLocale`, which a manifest declaring duties must state.
+   * Duties belong to a ladder, so a manifest declaring them declares `levels` too. Duties are for what does
+   * not fit on the ladder. A bit is frozen from the first grant -- grants store it -- so a duty that goes
+   * away leaves its bit unused. Labels and descriptions are written in `sourceLocale`, which a manifest
+   * declaring duties must state.
    *
    * Optional like every field added after the manifest version was in the wild. A stored manifest with
    * the former `roles` is refused rather than read: roles are gone, not renamed.

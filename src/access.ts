@@ -81,12 +81,13 @@ export type PhiBaseRoleKey = (typeof PHI_BASE_ROLE_OPTIONS)[number]["value"];
 export const PHI_BASE_ROLE_MASK = PHI_BASE_ROLE_OPTIONS.reduce((mask, option) => mask | option.flag, 0);
 
 /**
- * The Core roles a Team may carry for its members: every role but Admin and Maintainer, which are only
- * ever an account's own. Granted to a Team by the Admin alone, and held by every member of it whatever
- * their level in the Team.
+ * The Core roles a Team may carry for its members: every role but Admin, Maintainer and Staff. Admin and
+ * Maintainer are only ever an account's own; Staff says nothing on a Team, because every member of a Team
+ * is Staff already (joining one makes the account Staff). Granted to a Team by the Admin alone, and held
+ * by every member of it whatever their level in the Team.
  */
 export const PHI_TEAM_GRANTABLE_ROLE_MASK =
-  PHI_BASE_ROLE_MASK & ~(PhiBaseRole.Admin | PhiBaseRole.Maintainer);
+  PHI_BASE_ROLE_MASK & ~(PhiBaseRole.Admin | PhiBaseRole.Maintainer | PhiBaseRole.Staff);
 
 /** Whether a set of Core role flags makes somebody Staff: any Core role does. */
 export function isPhiStaffRoleFlags(flags: unknown): boolean {
@@ -205,8 +206,9 @@ export const PHI_LADDER_DUTY_MASK = 0b11111;
  *
  * `level` is a `PhiGroupMembershipFlags` value (Member 1, Author 3, Editor 7, Manager 15) -- every grant
  * carries at least Member, so a viewer with a claim can read; `duties` is a mask of duty bits
- * (`1 << bit`). Both are the effective answer -- the maximum over the personal grant and every Team --
- * so a reader compares and never combines. The Admin rule and the Manager rule are not folded in: the
+ * (`1 << bit`). Both are the effective answer -- the maximum over the personal grant and every Team,
+ * each counted as the highest level the ladder offers not above it (`phisEffectiveLadderLevel` in
+ * `/levels`) -- so a reader compares and never combines. The Admin rule and the Manager rule are not folded in: the
  * evaluators below apply them, for every ladder alike.
  */
 export type PhiViewerLevelClaim = {

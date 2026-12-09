@@ -2,15 +2,17 @@
  * Levels and duties: what a person may do inside one ladder, and the conditions that ask for it.
  *
  * Core roles (`PhiBaseRole` in `/access`) say which Areas a person enters and are, inside Core, the right
- * itself. Everything finer is a ladder. An Add-on has one, keyed by its id; Core may later keep ladders of
+ * itself. Everything finer is a ladder. An Add-on that declares `levels` has one, keyed by its id; Core keeps ladders of
  * its own, keyed under its provider with a qualifier (`@phis/server/core:accounting`). Every shape here
  * names a ladder by that key and never by an Add-on id as such, so a Core ladder is added later without
  * changing any of them.
  *
  * A ladder has the levels of a Site group -- Member 1 < Author 3 < Editor 7 < Manager 15, cumulative --
  * and at most five duties, fixed bits 0 to 4, for what does not fit on the ladder (issuing invoices,
- * admitting a vendor). Reading needs at least Member: a person with no grant on a ladder sees nothing of
- * it, and a new Add-on is seen by the Admin alone until somebody is granted a level.
+ * admitting a vendor). Each ladder states which of the four levels it offers (`PhisLadderLevels`, an
+ * Add-on in its manifest's `levels`), Member always among them; a ladder that states none is no ladder.
+ * Reading needs at least Member: a person with no grant on a ladder sees nothing of it, and a new Add-on
+ * is seen by the Admin alone until somebody is granted a level.
  *
  * Three rules hold for every ladder alike, and the evaluators in `/access` apply them so no grant spells
  * them out: the Site's Admin holds every level and every duty of every ladder (a Maintainer does not); a
@@ -33,9 +35,11 @@ import {
   type PhiAccessSubject,
   type PhiLadderKey,
 } from "./access.js";
+import { readPhisAddonName } from "./addon.js";
 import { PHIS_GROUP_LEVELS, type PhisGroupLevel } from "./capabilities.js";
 import { PHI_CMS_AREA_BY_KEY, isPhiCmsAreaKey, type PhiCmsAreaKey } from "./cms.js";
 import {
+  PHI_GROUP_MEMBERSHIP_LEVELS,
   PhiGroupMembershipFlags,
   readPhiGroupMembershipLevel,
   readPhiSiteGroupKind,
@@ -63,6 +67,79 @@ export function readPhisLevelName(value: unknown): PhisGroupLevel | null {
   const level = readPhiGroupMembershipLevel(value);
   if (level === null || level !== value) return null;
   return PHIS_GROUP_LEVELS.find((name) => PHIS_LEVEL_VALUE_BY_NAME[name] === level) ?? null;
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* Offered levels                                                                                   */
+/* ------------------------------------------------------------------------------------------------ */
+
+/**
+ * The levels a ladder offers, as flags: each level by the one bit it adds to the level below it
+ * (`PhiGroupMembershipFlags`: Member 1, Author 1|2, Editor 1|2|4, Manager 1|2|4|8). A declaration is the
+ * OR of the levels offered -- Member, Editor and Manager is `Member | Editor | Manager` (13) -- and all four
+ * is 15. A set rather than a highest level, because a ladder may skip a level (Member and Manager, nothing
+ * between); flags rather than a list of names, because a yes/no per level is a bit everywhere else.
+ *
+ * Member is in every declared set: reading needs Member, and a ladder nobody could read on is no ladder.
+ * No declaration at all is no ladder: the Add-on asks for no level, nobody is granted one on it, and it does
+ * not appear where levels are granted.
+ */
+export const PhisLadderLevels = {
+  Member: 1,
+  Author: 2,
+  Editor: 4,
+  Manager: 8,
+} as const;
+
+/** Every level offered: Member, Author, Editor and Manager. */
+export const PHIS_LADDER_LEVELS_ALL = 15;
+
+/** The flag (`PhisLadderLevels`) a stored level stands for, or 0 where the value is not one of the four. */
+export function phisLadderLevelFlag(level: unknown): number {
+  const read = readPhiGroupMembershipLevel(level);
+  return read === null || read !== level ? 0 : read ^ (read >> 1);
+}
+
+/**
+ * Reads the levels a ladder offers (`PhisAddonManifestV1.levels`) strictly. Absent is 0 -- no ladder -- and no
+ * issue. Anything else must be a whole number 1 to 15 made of `PhisLadderLevels` flags with Member among
+ * them; `levels` is 0 whenever there is an issue.
+ */
+export function readPhisAddonLevels(value: unknown, where = "levels"): { levels: number; issues: string[] } {
+  if (value === undefined) return { levels: 0, issues: [] };
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > PHIS_LADDER_LEVELS_ALL) {
+    return { levels: 0, issues: [`${where}: must be PhisLadderLevels flags (Member 1, Author 2, Editor 4, Manager 8); leave it out for no ladder`] };
+  }
+  if ((value & PhisLadderLevels.Member) === 0) {
+    return { levels: 0, issues: [`${where}: must include Member (1): reading needs Member`] };
+  }
+  return { levels: value, issues: [] };
+}
+
+/** Whether a ladder offering `offered` (`PhisLadderLevels` flags) offers the stored level `level`. */
+export function isPhisLadderLevelOffered(offered: number, level: unknown): boolean {
+  const flag = phisLadderLevelFlag(level);
+  return flag !== 0 && (offered & flag) !== 0;
+}
+
+/**
+ * What a stored level amounts to on a ladder offering `offered`: the highest offered level not above it
+ * (levels are cumulative, so a grant of a level the ladder no longer offers still holds the ones below it),
+ * or 0 where none is -- a value that is no level, or a ladder offering nothing.
+ */
+export function phisEffectiveLadderLevel(level: unknown, offered: number): number {
+  const read = readPhiGroupMembershipLevel(level);
+  if (read === null) return 0;
+  for (let index = PHI_GROUP_MEMBERSHIP_LEVELS.length - 1; index >= 0; index -= 1) {
+    const candidate = PHI_GROUP_MEMBERSHIP_LEVELS[index]!;
+    if (candidate <= read && (offered & (candidate ^ (candidate >> 1))) !== 0) return candidate;
+  }
+  return 0;
+}
+
+/** The stored levels a ladder offering `offered` offers, ascending. */
+export function phisOfferedLadderLevels(offered: number): PhiGroupMembershipFlagValue[] {
+  return PHI_GROUP_MEMBERSHIP_LEVELS.filter((level) => (offered & (level ^ (level >> 1))) !== 0);
 }
 
 /**
@@ -208,20 +285,39 @@ export type PhisDutyCondition = Extract<PhisLevelCondition, { duty: PhisDutyBit 
  */
 export type PhisLevelRequirement = readonly PhisLevelCondition[];
 
+/** One ladder a reader may resolve a condition against: the levels it offers and the duty bits it declares. */
+export type PhisKnownLadder = {
+  /** `PhisLadderLevels` flags, Member always among them. */
+  levels: number;
+  duties: ReadonlySet<number>;
+};
+
 /**
- * The ladders a reader may resolve a condition against, each with the duty bits it declares.
+ * The ladders a reader may resolve a condition against, by key.
  *
- * For an Add-on's manifest that is its own ladder alone (`addonId` and the bits of its `duties`); a Core
- * ladder joins the map the release Core keeps one.
+ * For an Add-on's manifest that is its own ladder alone, and only where the manifest declares `levels`
+ * (`phisAddonKnownLadders`); Core's own ladders join the map where Core reads.
  */
-export type PhisKnownLadders = ReadonlyMap<string, ReadonlySet<number>>;
+export type PhisKnownLadders = ReadonlyMap<string, PhisKnownLadder>;
+
+/**
+ * An Add-on's own ladder as its manifest declares it: `levels` and the bits of its `duties`, keyed by
+ * `addonId`. Empty where the manifest declares no levels (or malformed ones): then it has no ladder, and
+ * a condition naming it is refused.
+ */
+export function phisAddonKnownLadders(manifest: { addonId: string; levels?: unknown; duties?: readonly { bit: number }[] }): PhisKnownLadders {
+  const { levels } = readPhisAddonLevels(manifest.levels);
+  if (levels === 0) return new Map();
+  return new Map([[manifest.addonId, { levels, duties: new Set((manifest.duties ?? []).map((duty) => duty.bit)) }]]);
+}
 
 const CONDITION_FIELDS: readonly string[] = ["ladder", "minLevel", "duty"];
 
 /**
  * Reads one requirement and reports every violation under `where`: not a non-empty list, an entry that is
  * not exactly `{ ladder, minLevel }` or `{ ladder, duty }`, a ladder not in `ladders`, a level that is not
- * one of `PHIS_GROUP_LEVELS`, a duty the ladder does not declare, or the same condition twice. Absent is
+ * one of `PHIS_GROUP_LEVELS` or not one the ladder offers, a duty the ladder does not declare, or the same
+ * condition twice. Absent is
  * `null` and no issue; whether absence is allowed is the caller's question.
  */
 export function readPhisLevelRequirement(
@@ -252,11 +348,12 @@ export function readPhisLevelRequirement(
       issues.push(`${at}: ladder must be a ladder key such as @scope/name`);
       return;
     }
-    const duties = ladders.get(ladder);
-    if (!duties) {
-      issues.push(`${at}: ladder ${ladder} is not one this declaration may name`);
+    const known = ladders.get(ladder);
+    if (!known) {
+      issues.push(`${at}: ladder ${ladder} is not one this declaration may name (an Add-on's own ladder needs its levels declared)`);
       return;
     }
+    const duties = known.duties;
     const hasLevel = entry.minLevel !== undefined;
     const hasDuty = entry.duty !== undefined;
     if (hasLevel === hasDuty) {
@@ -266,6 +363,10 @@ export function readPhisLevelRequirement(
     if (hasLevel) {
       if (typeof entry.minLevel !== "string" || !(PHIS_GROUP_LEVELS as readonly string[]).includes(entry.minLevel)) {
         issues.push(`${at}: minLevel must be one of ${PHIS_GROUP_LEVELS.join(", ")}`);
+        return;
+      }
+      if (!isPhisLadderLevelOffered(known.levels, phisLevelValue(entry.minLevel as PhisGroupLevel))) {
+        issues.push(`${at}: ${ladder} does not offer ${entry.minLevel} (its levels)`);
         return;
       }
       const key = `${ladder}\u001flevel\u001f${entry.minLevel}`;
@@ -352,10 +453,13 @@ function describe(list: string, index: number, entry: unknown) {
 /**
  * Checks everything an Add-on manifest declares about who may do what, and reports every violation.
  *
- * What it covers: `duties` (`readPhisAddonDuties`), with `sourceLocale` required beside them; the Area and
+ * What it covers: `levels` (`readPhisAddonLevels`) -- absent, the Add-on has no ladder, so it declares no
+ * `duties` and no condition names its ladder --; `duties` (`readPhisAddonDuties`), with `sourceLocale`
+ * required beside them; the Area and
  * requirement of every route and command (`readPhisAddonAreaAccess`); `requires` and `alsoAllowedBy` of
  * every query, `ownerParameter` with `ownerDuty`, and `requires` of every slot; `groupWriter.requires`;
- * the `kind` of every declared group. Conditions resolve against the Add-on's own ladder alone.
+ * the `kind` of every declared group. Conditions resolve against the Add-on's own ladder alone, and a
+ * level they ask for must be one it offers.
  *
  * The vocabulary before ladders is refused by name rather than ignored -- `roles`, `requiresRole`,
  * `alsoAllowedByRole`, `ownerRole`, a slot's `requiresRole`, `groupWriter.allowedBy` and the route policy
@@ -371,12 +475,20 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
   if (manifest.roles !== undefined) {
     issues.push("roles: Add-on roles are gone; declare duties and ask for levels (requires)");
   }
+  issues.push(...readPhisAddonName(manifest.name).issues);
+  const { levels, issues: levelIssues } = readPhisAddonLevels(manifest.levels);
+  issues.push(...levelIssues);
   const { duties, issues: dutyIssues } = readPhisAddonDuties(manifest.duties);
   issues.push(...dutyIssues);
+  if (manifest.duties !== undefined && manifest.levels === undefined) {
+    issues.push("duties: a ladder's duties need its levels; declare levels (at least Member) or leave duties out");
+  }
   if (Array.isArray(manifest.duties) && manifest.duties.length > 0 && (typeof manifest.sourceLocale !== "string" || !manifest.sourceLocale.trim())) {
     issues.push("sourceLocale: required where the manifest declares duties, whose labels are written in it");
   }
-  const ladders: PhisKnownLadders = new Map([[addonId, new Set<number>(duties.map((duty) => duty.bit))]]);
+  const ladders: PhisKnownLadders = levels === 0
+    ? new Map()
+    : new Map([[addonId, { levels, duties: new Set<number>(duties.map((duty) => duty.bit)) }]]);
 
   const routes = Array.isArray(manifest.apiRoutes) ? manifest.apiRoutes : [];
   routes.forEach((route: unknown, index: number) => {
@@ -520,8 +632,9 @@ export type PhiTeamLadderGrant = {
  * Everything one Team carries for its members. Only a group of kind Team carries rights
  * (`PhiSiteGroupKind`).
  *
- * `coreRoleFlags` are Core roles every member holds, whatever their level in the Team; never Admin or
- * Maintainer (`PHI_TEAM_GRANTABLE_ROLE_MASK`), granted by the Admin alone. `ladders` are granted by the
+ * `coreRoleFlags` are Core roles every member holds, whatever their level in the Team; never Admin,
+ * Maintainer or Staff (`PHI_TEAM_GRANTABLE_ROLE_MASK`; every member is Staff already), granted by the
+ * Admin alone. `ladders` are granted by the
  * Admin or the ladder's Manager. A retired Team carries nothing from that moment; reactivating a Team
  * that carries anything is the Admin's.
  */
@@ -560,7 +673,7 @@ export function combinePhiLadderStandings(standings: Iterable<PhiLadderStandingV
 }
 
 function checkDuties(mask: number, ladder: string, ladders: PhisKnownLadders | undefined, where: string, issues: string[]) {
-  const declared = ladders?.get(ladder);
+  const declared = ladders?.get(ladder)?.duties;
   if (!declared) return;
   for (const bit of PHIS_DUTY_BITS) {
     if ((mask & (1 << bit)) !== 0 && !declared.has(bit)) issues.push(`${where}: duty ${bit} is not one ${ladder} declares`);
@@ -569,7 +682,8 @@ function checkDuties(mask: number, ladder: string, ladders: PhisKnownLadders | u
 
 /**
  * Reads a personal grant as a route or the CLI is handed it. With `ladders`, the ladder must be known and
- * the duties declared by it.
+ * the duties declared by it. Whether the ladder offers the level (`isPhisLadderLevelOffered`) is the
+ * granting side's decision, not the grant's shape: Core answers it as a conflict (`level_not_offered`).
  */
 export function readPhiLadderGrant(
   value: unknown,
@@ -600,7 +714,8 @@ export function readPhiLadderGrant(
  * Reads what a Team is to carry, as the Admin's or a Manager's route is handed it: `coreRoleFlags` within
  * `PHI_TEAM_GRANTABLE_ROLE_MASK` (a bit outside it is refused, not dropped), each ladder once, `maxLevel`
  * Member to Editor, each duty once with a valid `minTeamLevel`. With `ladders`, every ladder must be known
- * and its duties declared.
+ * and its duties declared. Whether a ladder offers `maxLevel` is the granting side's decision, as for a
+ * personal grant (`readPhiLadderGrant`).
  */
 export function readPhiTeamGrants(
   value: unknown,
@@ -616,7 +731,7 @@ export function readPhiTeamGrants(
   if (typeof flags !== "number" || !Number.isInteger(flags) || flags < 0 || (flags & ~PHI_BASE_ROLE_MASK) !== 0) {
     issues.push("team.coreRoleFlags: must be PhiBaseRole flags");
   } else if ((flags & ~PHI_TEAM_GRANTABLE_ROLE_MASK) !== 0) {
-    issues.push("team.coreRoleFlags: a Team never carries Admin or Maintainer");
+    issues.push("team.coreRoleFlags: a Team never carries Admin, Maintainer or Staff");
   }
   const list = value.ladders;
   const read: PhiTeamLadderGrant[] = [];
