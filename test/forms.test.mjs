@@ -3,9 +3,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  PHI_FORM_DEFAULT_LAYOUT,
+  PHI_FORM_GRID_LAST_LINE,
   PHI_FORM_RESPONSIVE_MODES,
+  PHI_FORM_ROW_END_HALF,
+  PHI_FORM_SIDE_END_HALF,
+  PHI_FORM_SIDE_START_HALF,
+  PHI_FORM_STACKED_END_HALF,
+  PHI_FORM_STACKED_FULL,
   isPhiFormAnswerPath,
   parsePhiFormDescriptor,
+  phiFormFlowHalfColumns,
   readPhiFormAnswerValue,
   resolvePhiFormErrorText,
   resolvePhiFormLayout,
@@ -325,4 +333,47 @@ test("an option carries a condition on the Form's values, and refuses any other 
       options: [{ value: "a", label: label("a", "A"), disabledWhen: bad }],
     })));
   }
+});
+
+test("a half is a half from wide on: compact stacks, medium is one column with the label beside", () => {
+  const whole = { start: 1, end: PHI_FORM_GRID_LAST_LINE };
+  for (const half of [PHI_FORM_SIDE_START_HALF, PHI_FORM_SIDE_END_HALF]) {
+    assert.deepEqual(half.label.compact, whole);
+    assert.deepEqual(half.control.compact, whole);
+    assert.deepEqual(half.label.medium, PHI_FORM_DEFAULT_LAYOUT.label.medium);
+    assert.deepEqual(half.control.medium, PHI_FORM_DEFAULT_LAYOUT.control.medium);
+  }
+  assert.deepEqual(PHI_FORM_SIDE_START_HALF.label.wide, { start: 1, end: 5 });
+  assert.deepEqual(PHI_FORM_SIDE_START_HALF.control.wide, { start: 5, end: 13 });
+  assert.deepEqual(PHI_FORM_SIDE_END_HALF.label.wide, { start: 13, end: 17 });
+  assert.deepEqual(PHI_FORM_SIDE_END_HALF.control.wide, { start: 17, end: PHI_FORM_GRID_LAST_LINE });
+  for (const mode of ["wide", "spacious"]) {
+    assert.deepEqual(PHI_FORM_SIDE_START_HALF.label[mode], PHI_FORM_SIDE_START_HALF.label.wide);
+    assert.deepEqual(PHI_FORM_SIDE_END_HALF.control[mode], PHI_FORM_SIDE_END_HALF.control.wide);
+  }
+
+  assert.deepEqual(PHI_FORM_ROW_END_HALF.compact, whole);
+  assert.deepEqual(PHI_FORM_ROW_END_HALF.medium, whole);
+  assert.deepEqual(PHI_FORM_ROW_END_HALF.wide, { start: 13, end: PHI_FORM_GRID_LAST_LINE });
+  assert.deepEqual(PHI_FORM_ROW_END_HALF.spacious, { start: 13, end: PHI_FORM_GRID_LAST_LINE });
+  assert.equal(PHI_FORM_STACKED_END_HALF.label, PHI_FORM_ROW_END_HALF);
+  assert.equal(PHI_FORM_STACKED_END_HALF.control, PHI_FORM_ROW_END_HALF);
+});
+
+test("flowing halves pairs fields by what they claim at wide", () => {
+  const [a, b, full, c, explicitEnd, d] = phiFormFlowHalfColumns([
+    field("a"),
+    field("b"),
+    field("full", { placement: PHI_FORM_STACKED_FULL }),
+    field("c"),
+    field("explicitEnd", { placement: PHI_FORM_SIDE_END_HALF }),
+    field("d"),
+  ]);
+  assert.equal(a.placement, PHI_FORM_SIDE_START_HALF);
+  assert.equal(b.placement, PHI_FORM_SIDE_END_HALF);
+  assert.equal(full.placement, PHI_FORM_STACKED_FULL);
+  assert.equal(c.placement, PHI_FORM_SIDE_START_HALF);
+  // A stated half is whole-row at medium now, but still a half where halves stand: the next field starts a row.
+  assert.equal(explicitEnd.placement, PHI_FORM_SIDE_END_HALF);
+  assert.equal(d.placement, PHI_FORM_SIDE_START_HALF);
 });

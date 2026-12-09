@@ -47,6 +47,26 @@ and change at different moments.
 @phis/contracts/timeline             the timeline entries
 ```
 
+## 0.13.1
+
+A patch: no type, export or interface version changes. Layout behaviour of the Form half placements
+(`@phis/contracts/forms`) now follows the Form rule -- compact stacks, medium is one column with the label
+beside its control, wide has two columns where a form places halves, spacious three only where a form
+asks for thirds:
+
+- `PHI_FORM_SIDE_START_HALF` / `PHI_FORM_SIDE_END_HALF`: `compact` label and control 1-25 (stacked; was
+  label 1-7 beside control 7-25); `medium` label 1-11, control 11-25 across the whole row, the ranges
+  `PHI_FORM_DEFAULT_LAYOUT` gives every one-column field there (was already a half: 1-5 / 5-13 and
+  13-17 / 17-25). `wide` and `spacious` unchanged.
+- `PHI_FORM_ROW_END_HALF` and `PHI_FORM_STACKED_END_HALF`: `medium` 1-25 (was 13-25); a half from `wide`
+  on as before.
+- `phiFormFlowHalfColumns` reads a field's own placement at `wide` (was `medium`) to decide whether it
+  takes the whole row, so a stated half still pairs with its neighbour.
+
+A Form placed with these constants now has two columns from `wide` (610px of Form) instead of `medium`
+(377px). Add-ons that worked around the old ranges with their own `medium` placements can use the
+constants again.
+
 ## 0.13.0
 
 A minor release because it breaks existing Add-on manifests: `name` is required and `levels` decide

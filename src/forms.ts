@@ -1182,8 +1182,10 @@ export const PHI_FORM_DEFAULT_LAYOUT = {
  *
  * A field written as the same range for its label and its control is a stacked field, because the two
  * cannot share a row; the half-width pairs are how a two-column form is said now that `columns` is
- * gone. All three collapse to the full width when the form is measured narrow, which is the only
- * width at which two columns of anything are worse than one.
+ * gone. A half is a half only from `wide` (610px of Form) on. Below it the form is one column, as every
+ * form is: `compact` stacks each label above its control, `medium` gives each field the whole row --
+ * a stacked half stacked, a side half with its label beside its control on the ranges
+ * `PHI_FORM_DEFAULT_LAYOUT` gives every field of one column there, so its labels line up with theirs.
  */
 export const PHI_FORM_ROW_FULL = {
   compact: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
@@ -1192,9 +1194,10 @@ export const PHI_FORM_ROW_FULL = {
   spacious: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
 } as const satisfies PhiFormResponsiveGridRange;
 
+/** The right half of a two-column form from `wide` on; the whole row below it. */
 export const PHI_FORM_ROW_END_HALF = {
   compact: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
-  medium: { start: 13, end: PHI_FORM_GRID_LAST_LINE },
+  medium: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
   wide: { start: 13, end: PHI_FORM_GRID_LAST_LINE },
   spacious: { start: 13, end: PHI_FORM_GRID_LAST_LINE },
 } as const satisfies PhiFormResponsiveGridRange;
@@ -1205,37 +1208,43 @@ export const PHI_FORM_STACKED_LAYOUT = {
   control: PHI_FORM_ROW_FULL,
 } as const satisfies PhiFormLayoutDescriptor;
 
+/** A stacked field in the right half from `wide` on; a stacked field across the whole row below it. */
 export const PHI_FORM_STACKED_END_HALF = {
   label: PHI_FORM_ROW_END_HALF,
   control: PHI_FORM_ROW_END_HALF,
 } as const satisfies PhiFormFieldPlacementDescriptor;
 
-/** One field of a two-column form whose labels stand beside their controls. */
+/**
+ * The left field of a two-column form whose labels stand beside their controls, from `wide` on. Below
+ * it a field of the one column: label above control at `compact`, beside it across the whole row at
+ * `medium` (`PHI_FORM_DEFAULT_LAYOUT`'s ranges there).
+ */
 export const PHI_FORM_SIDE_START_HALF = {
   label: {
-    compact: { start: 1, end: 7 },
-    medium: { start: 1, end: 5 },
+    compact: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
+    medium: PHI_FORM_DEFAULT_LAYOUT.label.medium,
     wide: { start: 1, end: 5 },
     spacious: { start: 1, end: 5 },
   },
   control: {
-    compact: { start: 7, end: PHI_FORM_GRID_LAST_LINE },
-    medium: { start: 5, end: 13 },
+    compact: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
+    medium: PHI_FORM_DEFAULT_LAYOUT.control.medium,
     wide: { start: 5, end: 13 },
     spacious: { start: 5, end: 13 },
   },
 } as const satisfies PhiFormFieldPlacementDescriptor;
 
+/** The right field of the same pair: the right half from `wide` on, a field of the one column below. */
 export const PHI_FORM_SIDE_END_HALF = {
   label: {
-    compact: { start: 1, end: 7 },
-    medium: { start: 13, end: 17 },
+    compact: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
+    medium: PHI_FORM_DEFAULT_LAYOUT.label.medium,
     wide: { start: 13, end: 17 },
     spacious: { start: 13, end: 17 },
   },
   control: {
-    compact: { start: 7, end: PHI_FORM_GRID_LAST_LINE },
-    medium: { start: 17, end: PHI_FORM_GRID_LAST_LINE },
+    compact: { start: 1, end: PHI_FORM_GRID_LAST_LINE },
+    medium: PHI_FORM_DEFAULT_LAYOUT.control.medium,
     wide: { start: 17, end: PHI_FORM_GRID_LAST_LINE },
     spacious: { start: 17, end: PHI_FORM_GRID_LAST_LINE },
   },
@@ -1245,10 +1254,11 @@ export const PHI_FORM_SIDE_END_HALF = {
  * Two columns filled the way a grid fills them, for a form long enough that saying it per field would
  * be a list of alternations nobody can read or keep correct.
  *
- * A field that brings its own placement keeps it and, where it takes the whole width, starts the next
- * field on a fresh row -- which is what the grid did when the column count decided this and not the
- * field. Authoring sugar over the contract, never a second contract: what it produces is ordinary
- * per-field placement.
+ * A field that brings its own placement keeps it and, where it takes the whole width at `wide` -- the
+ * first width with two columns -- starts the next field on a fresh row, which is what the grid did when
+ * the column count decided this and not the field. Below `wide` every field takes the whole row, as the
+ * half constants say. Authoring sugar over the contract, never a second contract: what it produces is
+ * ordinary per-field placement.
  */
 export function phiFormFlowHalfColumns(
   fields: readonly PhiFormFieldDescriptor[],
@@ -1256,8 +1266,8 @@ export function phiFormFlowHalfColumns(
   let atRowStart = true;
   return fields.map((field) => {
     const stated = [
-      statedPhiFormGridRange(field.placement?.label, "medium"),
-      statedPhiFormGridRange(field.placement?.control, "medium"),
+      statedPhiFormGridRange(field.placement?.label, "wide"),
+      statedPhiFormGridRange(field.placement?.control, "wide"),
     ].filter((range) => range != null);
     if (stated.length > 0) {
       const claimsWholeRow =
