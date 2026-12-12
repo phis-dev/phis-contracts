@@ -140,6 +140,13 @@ test("the 0.11 limits are stated", () => {
   assert.equal(addonIndex.PHIS_PACKAGE_LISTING_VERSION, 1, "/addon re-exports /packages");
 });
 
+test("the contact purpose is the next free address bit", () => {
+  assert.equal(users.PhisSiteAddressFlags.Contact, 128);
+  const bits = Object.values(users.PhisSiteAddressFlags);
+  assert.equal(new Set(bits).size, bits.length);
+  assert.equal(bits.reduce((mask, bit) => mask | bit, 0), 255);
+});
+
 test("0.11.1 adds its bits where the design names them", () => {
   assert.equal(users.PhisSiteAddressFlags.PaperDocuments, 64);
   assert.equal(billing.PhisBillingDocumentFlag.IssuedByCore, 8);
