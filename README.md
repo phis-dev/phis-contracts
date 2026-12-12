@@ -47,6 +47,33 @@ and change at different moments.
 @phis/contracts/timeline             the timeline entries
 ```
 
+## 0.14.0
+
+The secret instances feature, whose contract side is complete here; Core and the Add-ons build against it in patches, and
+every addition is optional, so nothing that builds today stops building.
+
+**Secret instances** (`secrets:v1`). Operator-managed credentials created at run time, per Site, in Core's
+own form -- the Add-on never sees the plaintext and keeps only an opaque id.
+
+- Manifest (`/addon`): `secretKinds` (`PhisAddonSecretKind`: key, label, description, 1 to 8 fields, flags
+  `ManagerMayManage` / `Shareable`; a field has `name`, `label`, `flags` `Optional` / `Multiline` / `Public`
+  and `maxLength`, 4096 by default, 16384 at most) and `secretUses` (`{ from, kind }`, the consumer's half of
+  sharing). `readPhisAddonSecretKinds` and `readPhisAddonSecretUses` read them strictly:
+  unique keys, field names unique ignoring case, at least one non-Public field. `validatePhisAddonManifestAccess`
+  adds: declaring either needs `secrets:v1`, a `secrets` name may not start with `i.`, and
+  `ManagerMayManage` needs the Manager level on the Add-on's ladder.
+- Capability (`/capabilities`): `readInstance`, `listInstances`, `bindInstance`, `releaseInstance` beside
+  `read` (optional in the type, so doubles written before 0.14 still compile), with `PhisSecretInstanceRef`, `PhisSecretInstanceInfo` (carries `publicFields`, never a secret),
+  `PhisSecretInstanceRead` (`active` / `withdrawn` / `missing`), `PhisSecretInstanceError` and
+  `isPhisSecretInstanceError` (`invalid`, `forbidden`, `unreadable`, `not_found`, `conflict`),
+  `phisSecretInstanceFieldName` (`i.<uuid32>.<field>`), and the admin shapes
+  (`PhisSecretInstanceCreateRequest`, `...ReplaceRequest`, `...ListV1`, `PhisSecretKindListV1`,
+  `PhisSecretInstanceGrantV1`).
+- Event (`/core`): `secret-instance.changed` (`PHIS_ADDON_EVENTS.secretInstanceChanged`,
+  `PhisSecretInstanceChangedEventFacts`), Core's own and bare-named like `user.changed`.
+- Core's side: every secret row is encrypted with its full reference as AAD; `phis secret rotate-key` and
+  `reencrypt` move existing rows (server design, not a contract).
+
 ## 0.13.1
 
 A patch: no type, export or interface version changes. Layout behaviour of the Form half placements
@@ -190,6 +217,8 @@ What it covers:
   (`PhisAddonSecretDescriptor`: `name`, `scope` `site` or `addon`, `description`, `flags` with
   `PhisAddonSecretFlag.Required`); `secrets.read` refuses a name and scope not declared, and a hook's
   `verification.secret` names one of them.
+  `secretKinds` and `secretUses` add instances created at run time (see 0.14.0): a name starting with `i.`
+  is refused in `secrets`.
 - **Schema** -- `PhisAddonSchemaDescriptor` and its column, index and constraint descriptors. Tables are
   declared, not migrated by hand; phis applies them. A column points at Core through
   `PHIS_ADDON_CORE_REFERENCES` (`core.site`, `core.user`, `core.group`, `core.mediaAsset`); a `core.group`

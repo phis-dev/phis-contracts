@@ -383,6 +383,290 @@ export const PhisAddonSecretFlag = {
   Required: 1 << 0,
 } as const;
 
+/* ------------------------------------------------------------------------------------------------ */
+/* Secret kinds and instances                                                                       */
+/* ------------------------------------------------------------------------------------------------ */
+
+/**
+ * Bit flags of `PhisAddonSecretKindField.flags`.
+ *
+ * Declared per field because a credential is rarely all secret: an API key has a public prefix, a mail
+ * relay has a user name next to its password, a signing key has a certificate. A kind states which of its
+ * fields are which, so the operator's form asks for all of them at once and the Add-on reads one
+ * consistent set.
+ */
+export const PhisAddonSecretFieldFlag = {
+  /** May be left empty; an empty optional field is cleared on a replace and absent from a read. */
+  Optional: 1 << 0,
+  /** A text area instead of a password input: a PEM key, a JSON key file. */
+  Multiline: 1 << 1,
+  /**
+   * Not a secret: stored in plain text on the instance, shown in the Credentials list and prefilled in the
+   * replace form, and handed back by `readInstance` with the secret fields (`PhisSecretInstanceInfo.publicFields`
+   * carries them for pickers). A public key prefix, a user name, an account id, an endpoint, a certificate.
+   * Replacing still writes the whole set and raises `version`. A kind needs at least one field without
+   * this bit.
+   */
+  Public: 1 << 2,
+} as const;
+
+/** Every bit `PhisAddonSecretFieldFlag` names. */
+export const PHIS_ADDON_SECRET_FIELD_FLAG_MASK =
+  PhisAddonSecretFieldFlag.Optional | PhisAddonSecretFieldFlag.Multiline | PhisAddonSecretFieldFlag.Public;
+
+/** The most fields one kind has. */
+export const PHIS_ADDON_SECRET_KIND_FIELDS_MAX = 8;
+/** The most kinds one manifest declares. */
+export const PHIS_ADDON_SECRET_KINDS_MAX = 20;
+/** The most `secretUses` one manifest declares. */
+export const PHIS_ADDON_SECRET_USES_MAX = 20;
+/** The longest label of a kind or a field, in characters. */
+export const PHIS_ADDON_SECRET_LABEL_MAX = 120;
+/** The longest description of a kind or a field, in characters. */
+export const PHIS_ADDON_SECRET_DESCRIPTION_MAX = 500;
+/** What a field accepts, in UTF-8 bytes, where it states no `maxLength`. */
+export const PHIS_ADDON_SECRET_FIELD_MAX_LENGTH_DEFAULT = 4096;
+/** The most a field may state as `maxLength`: room for a PEM key. */
+export const PHIS_ADDON_SECRET_FIELD_MAX_LENGTH_CAP = 16384;
+
+/** A field name: a letter, then letters and digits, at most 32. Unique within the kind, case-insensitively. */
+export const PHIS_ADDON_SECRET_FIELD_NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9]{0,31}$/u;
+/** A kind's key: lowercase, at most 48 characters, unique within the Add-on. */
+export const PHIS_ADDON_SECRET_KIND_KEY_PATTERN = /^[a-z][a-z0-9.-]{0,47}$/u;
+
+/**
+ * Names of `PhisAddonManifestV1.secrets` may not start with this. Core stores the field values of an
+ * instance as secret rows named `i.<uuid32>.<field>` (`phisSecretInstanceFieldName`), and `secrets.read`
+ * must never be able to name one. Compared lowercase, as Core's references are.
+ */
+export const PHIS_ADDON_SECRET_INSTANCE_NAME_PREFIX = "i.";
+
+/** One field of a kind: what the operator is asked for, and how it is shown. */
+export type PhisAddonSecretKindField = {
+  /** `PHIS_ADDON_SECRET_FIELD_NAME_PATTERN`; unique within the kind, case-insensitively. The capability returns this spelling. */
+  name: string;
+  /** What the form calls it; operator-facing, written in `sourceLocale` and translated like other manifest text. */
+  label: string;
+  description?: string;
+  /** `PhisAddonSecretFieldFlag`. */
+  flags: number;
+  /**
+   * Rejected above this many UTF-8 bytes. Absent: `PHIS_ADDON_SECRET_FIELD_MAX_LENGTH_DEFAULT`; at most
+   * `PHIS_ADDON_SECRET_FIELD_MAX_LENGTH_CAP`.
+   */
+  maxLength?: number;
+};
+
+/** Bit flags of `PhisAddonSecretKind.flags`. */
+export const PhisAddonSecretKindFlag = {
+  /**
+   * Holders of Manager on this Add-on's own ladder may create, replace and withdraw instances of this kind
+   * -- and nothing else: they never grant, never see another kind. Without it, the Site's Admin alone
+   * manages the kind. The declaring manifest must offer the Manager level (`levels`).
+   */
+  ManagerMayManage: 1 << 0,
+  /** The Site's Admin may grant one instance of this kind to another Add-on that declared it in `secretUses`. */
+  Shareable: 1 << 1,
+} as const;
+
+/** Every bit `PhisAddonSecretKindFlag` names. */
+export const PHIS_ADDON_SECRET_KIND_FLAG_MASK =
+  PhisAddonSecretKindFlag.ManagerMayManage | PhisAddonSecretKindFlag.Shareable;
+
+/**
+ * A family of write-only fields an operator fills in -- `registrar.ionos` with an API key, `smtp.relay` with
+ * a user name and a password. One kind per credential shape, so the form asks exactly what the adapter
+ * needs. Instances of a kind are created at run time, per Site, through Core (`PhisSecretsCapabilityV1`);
+ * the manifest declares only the shape, which is why it is sealed by the digest and the Add-on cannot
+ * invent a kind later.
+ */
+export type PhisAddonSecretKind = {
+  /** `PHIS_ADDON_SECRET_KIND_KEY_PATTERN`; unique within the Add-on. */
+  key: string;
+  /** What the operator picks it by. */
+  label: string;
+  /** Where the operator gets these values. */
+  description: string;
+  /** One to `PHIS_ADDON_SECRET_KIND_FIELDS_MAX`, at least one without `Public`. */
+  fields: PhisAddonSecretKindField[];
+  /** `PhisAddonSecretKindFlag`. */
+  flags: number;
+};
+
+/**
+ * A kind of another Add-on this one reads instances of: the consumer's half of sharing. It permits
+ * nothing by itself -- the owner's kind must be `Shareable` and the Site's Admin grants a single instance
+ * to this Add-on. Checked when granting, not at install, so install order is free.
+ */
+export type PhisAddonSecretUse = {
+  /** The owner's `addonId`. */
+  from: string;
+  /** The owner's kind key. */
+  kind: string;
+};
+
+function isSecretRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function secretText(value: unknown, max: number): string {
+  return typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= max ? value : "";
+}
+
+const SECRET_FIELD_KEYS: readonly string[] = ["name", "label", "description", "flags", "maxLength"];
+const SECRET_KIND_KEYS: readonly string[] = ["key", "label", "description", "fields", "flags"];
+
+/**
+ * Reads a manifest's `secretKinds` strictly and reports every violation: not a list, more than
+ * `PHIS_ADDON_SECRET_KINDS_MAX` kinds, an unknown property, a key off its pattern or used twice, a label or
+ * description empty, untrimmed or too long, flags with a bit nobody named, no field or more than
+ * `PHIS_ADDON_SECRET_KIND_FIELDS_MAX`, a field name off its pattern or used twice ignoring case, a
+ * `maxLength` that is not a whole number from 1 to `PHIS_ADDON_SECRET_FIELD_MAX_LENGTH_CAP`, and a kind
+ * whose fields are all `Public`. Absent is no kinds and no issue. `kinds` is empty whenever there is an
+ * issue. That `ManagerMayManage` needs the Manager level and that the manifest requires `secrets:v1` is
+ * judged where the whole manifest is (`validatePhisAddonManifestAccess`).
+ */
+export function readPhisAddonSecretKinds(
+  value: unknown,
+  where = "secretKinds",
+): { kinds: PhisAddonSecretKind[]; issues: string[] } {
+  if (value === undefined) return { kinds: [], issues: [] };
+  if (!Array.isArray(value)) return { kinds: [], issues: [`${where}: must be a list`] };
+  const issues: string[] = [];
+  if (value.length > PHIS_ADDON_SECRET_KINDS_MAX) issues.push(`${where}: at most ${PHIS_ADDON_SECRET_KINDS_MAX} kinds`);
+  const keys = new Set<string>();
+  const kinds: PhisAddonSecretKind[] = [];
+  value.forEach((entry: unknown, index: number) => {
+    const at = `${where}[${index}]`;
+    if (!isSecretRecord(entry)) {
+      issues.push(`${at}: must be an object with key, label, description, fields and flags`);
+      return;
+    }
+    const before = issues.length;
+    for (const name of Object.keys(entry)) {
+      if (!SECRET_KIND_KEYS.includes(name)) issues.push(`${at}: unknown property "${name}"`);
+    }
+    const key = typeof entry.key === "string" ? entry.key : "";
+    if (!PHIS_ADDON_SECRET_KIND_KEY_PATTERN.test(key)) {
+      issues.push(`${at}: key must match ${PHIS_ADDON_SECRET_KIND_KEY_PATTERN.source}`);
+    } else if (keys.has(key)) {
+      issues.push(`${at}: key "${key}" is already another kind's`);
+    }
+    keys.add(key);
+    const label = secretText(entry.label, PHIS_ADDON_SECRET_LABEL_MAX);
+    if (!label) issues.push(`${at}: label must be a trimmed, non-empty text of at most ${PHIS_ADDON_SECRET_LABEL_MAX} characters`);
+    const description = secretText(entry.description, PHIS_ADDON_SECRET_DESCRIPTION_MAX);
+    if (!description) issues.push(`${at}: description must be a trimmed, non-empty text of at most ${PHIS_ADDON_SECRET_DESCRIPTION_MAX} characters (where the operator gets these values)`);
+    const flags = entry.flags;
+    if (typeof flags !== "number" || !Number.isInteger(flags) || flags < 0 || (flags & ~PHIS_ADDON_SECRET_KIND_FLAG_MASK) !== 0) {
+      issues.push(`${at}: flags must be a whole number made of PhisAddonSecretKindFlag bits`);
+    }
+    const fields: PhisAddonSecretKindField[] = [];
+    if (!Array.isArray(entry.fields) || entry.fields.length < 1 || entry.fields.length > PHIS_ADDON_SECRET_KIND_FIELDS_MAX) {
+      issues.push(`${at}: fields must be a list of 1 to ${PHIS_ADDON_SECRET_KIND_FIELDS_MAX} fields`);
+    } else {
+      const names = new Set<string>();
+      entry.fields.forEach((field: unknown, fieldIndex: number) => {
+        const fieldAt = `${at}.fields[${fieldIndex}]`;
+        if (!isSecretRecord(field)) {
+          issues.push(`${fieldAt}: must be an object with name, label and flags`);
+          return;
+        }
+        const fieldBefore = issues.length;
+        for (const name of Object.keys(field)) {
+          if (!SECRET_FIELD_KEYS.includes(name)) issues.push(`${fieldAt}: unknown property "${name}"`);
+        }
+        const name = typeof field.name === "string" ? field.name : "";
+        if (!PHIS_ADDON_SECRET_FIELD_NAME_PATTERN.test(name)) {
+          issues.push(`${fieldAt}: name must match ${PHIS_ADDON_SECRET_FIELD_NAME_PATTERN.source}`);
+        } else if (names.has(name.toLowerCase())) {
+          issues.push(`${fieldAt}: name "${name}" is already another field's (names are compared ignoring case)`);
+        }
+        names.add(name.toLowerCase());
+        const fieldLabel = secretText(field.label, PHIS_ADDON_SECRET_LABEL_MAX);
+        if (!fieldLabel) issues.push(`${fieldAt}: label must be a trimmed, non-empty text of at most ${PHIS_ADDON_SECRET_LABEL_MAX} characters`);
+        if (field.description !== undefined && !secretText(field.description, PHIS_ADDON_SECRET_DESCRIPTION_MAX)) {
+          issues.push(`${fieldAt}: description must be a trimmed, non-empty text of at most ${PHIS_ADDON_SECRET_DESCRIPTION_MAX} characters, or left out`);
+        }
+        const fieldFlags = field.flags;
+        if (typeof fieldFlags !== "number" || !Number.isInteger(fieldFlags) || fieldFlags < 0 || (fieldFlags & ~PHIS_ADDON_SECRET_FIELD_FLAG_MASK) !== 0) {
+          issues.push(`${fieldAt}: flags must be a whole number made of PhisAddonSecretFieldFlag bits`);
+        }
+        const max = field.maxLength;
+        if (max !== undefined && (typeof max !== "number" || !Number.isInteger(max) || max < 1 || max > PHIS_ADDON_SECRET_FIELD_MAX_LENGTH_CAP)) {
+          issues.push(`${fieldAt}: maxLength must be a whole number from 1 to ${PHIS_ADDON_SECRET_FIELD_MAX_LENGTH_CAP}`);
+        }
+        if (issues.length === fieldBefore) {
+          fields.push({
+            name,
+            label: fieldLabel,
+            ...(field.description === undefined ? {} : { description: field.description as string }),
+            flags: fieldFlags as number,
+            ...(max === undefined ? {} : { maxLength: max as number }),
+          });
+        }
+      });
+      if (fields.length === entry.fields.length && fields.every((field) => (field.flags & PhisAddonSecretFieldFlag.Public) !== 0)) {
+        issues.push(`${at}: a kind needs at least one field that is not Public; a kind of public values is no secret`);
+      }
+    }
+    if (issues.length === before) {
+      kinds.push({ key, label, description, fields, flags: flags as number });
+    }
+  });
+  return issues.length > 0 ? { kinds: [], issues } : { kinds, issues };
+}
+
+const SECRET_USE_KEYS: readonly string[] = ["from", "kind"];
+
+/**
+ * Reads a manifest's `secretUses` strictly: not a list, more than `PHIS_ADDON_SECRET_USES_MAX`, an unknown
+ * property, a `from` that is not an Add-on id (`@scope/name`) or is the Add-on's own (`addonId`, where
+ * given: it reads its own kinds without a use), a `kind` off `PHIS_ADDON_SECRET_KIND_KEY_PATTERN`, the same
+ * pair twice. Whether the owner is installed and its kind `Shareable` is not judged here; Core checks it
+ * when the Site's Admin grants. Absent is no uses. `uses` is empty whenever there is an issue.
+ */
+export function readPhisAddonSecretUses(
+  value: unknown,
+  addonId?: string,
+  where = "secretUses",
+): { uses: PhisAddonSecretUse[]; issues: string[] } {
+  if (value === undefined) return { uses: [], issues: [] };
+  if (!Array.isArray(value)) return { uses: [], issues: [`${where}: must be a list`] };
+  const issues: string[] = [];
+  if (value.length > PHIS_ADDON_SECRET_USES_MAX) issues.push(`${where}: at most ${PHIS_ADDON_SECRET_USES_MAX} uses`);
+  const seen = new Set<string>();
+  const uses: PhisAddonSecretUse[] = [];
+  value.forEach((entry: unknown, index: number) => {
+    const at = `${where}[${index}]`;
+    if (!isSecretRecord(entry)) {
+      issues.push(`${at}: must be an object with from and kind`);
+      return;
+    }
+    const before = issues.length;
+    for (const name of Object.keys(entry)) {
+      if (!SECRET_USE_KEYS.includes(name)) issues.push(`${at}: unknown property "${name}"`);
+    }
+    const from = typeof entry.from === "string" ? entry.from : "";
+    if (!/^@[^/:\s]+\/[^/:\s]+$/u.test(from) || from.length > 214) {
+      issues.push(`${at}: from must be the owner's Add-on id (@scope/name)`);
+    } else if (from === addonId) {
+      issues.push(`${at}: from is this Add-on; it reads its own kinds without a use`);
+    }
+    const kind = typeof entry.kind === "string" ? entry.kind : "";
+    if (!PHIS_ADDON_SECRET_KIND_KEY_PATTERN.test(kind)) {
+      issues.push(`${at}: kind must match ${PHIS_ADDON_SECRET_KIND_KEY_PATTERN.source}`);
+    }
+    if (issues.length === before) {
+      const pair = `${from}\u0000${kind}`;
+      if (seen.has(pair)) issues.push(`${at}: ${from} ${kind} is already declared`);
+      seen.add(pair);
+    }
+    if (issues.length === before) uses.push({ from, kind });
+  });
+  return issues.length > 0 ? { uses: [], issues } : { uses, issues };
+}
+
 /**
  * Who may cause this Add-on to create a group or change who is in one.
  *
@@ -524,6 +808,22 @@ export type PhisAddonManifestV1 = {
    * Optional for the reason `settings` is: it arrived after the manifest version was in the wild.
    */
   secrets?: PhisAddonSecretDescriptor[];
+  /**
+   * The kinds of credential an operator may create instances of, per Site, at run time
+   * (`PhisSecretsCapabilityV1.readInstance`): write-only fields behind Core, referenced by an opaque id the
+   * Add-on keeps in its own rows. Absent means none. Declaring it requires `@phis/server/secrets:v1`.
+   * `secrets` is untouched and stays for the static, operator-set names; a `secrets` name may not start
+   * with `i.`. Strictly checked (`readPhisAddonSecretKinds`).
+   *
+   * Optional for the reason `settings` is: it arrived after the manifest version was in the wild.
+   */
+  secretKinds?: PhisAddonSecretKind[];
+  /**
+   * Kinds of other Add-ons this one reads instances of, once the Site's Admin grants a single instance
+   * (`PhisAddonSecretKindFlag.Shareable` on the owner's kind). Absent means none. Declaring it requires
+   * `@phis/server/secrets:v1`. Strictly checked (`readPhisAddonSecretUses`).
+   */
+  secretUses?: PhisAddonSecretUse[];
   /**
    * The levels this Add-on's ladder offers, as `PhisLadderLevels` flags (Member 1, Author 2, Editor 4,
    * Manager 8), Member always among them: exactly the levels its routes, commands, queries, slots and

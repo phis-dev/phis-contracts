@@ -35,7 +35,14 @@ import {
   type PhiAccessSubject,
   type PhiLadderKey,
 } from "./access.js";
-import { readPhisAddonName } from "./addon.js";
+import {
+  PHIS_ADDON_SECRET_INSTANCE_NAME_PREFIX,
+  PhisAddonSecretKindFlag,
+  readPhisAddonName,
+  readPhisAddonSecretKinds,
+  readPhisAddonSecretUses,
+} from "./addon.js";
+import { PHIS_CORE_CAPABILITIES } from "./core.js";
 import { PHIS_GROUP_LEVELS, type PhisGroupLevel } from "./capabilities.js";
 import { PHI_CMS_AREA_BY_KEY, isPhiCmsAreaKey, type PhiCmsAreaKey } from "./cms.js";
 import {
@@ -542,6 +549,29 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
   } else if (Array.isArray(manifest.duties) && manifest.duties.length > 0 && (typeof manifest.sourceLocale !== "string" || !manifest.sourceLocale.trim())) {
     issues.push("sourceLocale: required where the manifest declares duties, whose labels are written in it");
   }
+  const requiredCapabilities = Array.isArray(manifest.requiredCoreCapabilities) ? manifest.requiredCoreCapabilities : [];
+  const requiresSecrets = requiredCapabilities.includes(PHIS_CORE_CAPABILITIES.secrets);
+  if (Array.isArray(manifest.secrets)) {
+    manifest.secrets.forEach((secret: unknown, index: number) => {
+      if (isPlainRecord(secret) && typeof secret.name === "string"
+        && secret.name.toLowerCase().startsWith(PHIS_ADDON_SECRET_INSTANCE_NAME_PREFIX)) {
+        issues.push(`${describe("secrets", index, secret)}: a name may not start with "${PHIS_ADDON_SECRET_INSTANCE_NAME_PREFIX}"; Core keeps the field rows of secret instances under it`);
+      }
+    });
+  }
+  const { kinds: secretKinds, issues: secretKindIssues } = readPhisAddonSecretKinds(manifest.secretKinds);
+  issues.push(...secretKindIssues);
+  const { issues: secretUseIssues } = readPhisAddonSecretUses(manifest.secretUses, addonId);
+  issues.push(...secretUseIssues);
+  if ((manifest.secretKinds !== undefined || manifest.secretUses !== undefined) && !requiresSecrets) {
+    issues.push(`secretKinds, secretUses: declaring either requires ${PHIS_CORE_CAPABILITIES.secrets} in requiredCoreCapabilities`);
+  }
+  secretKinds.forEach((kind, index) => {
+    if ((kind.flags & PhisAddonSecretKindFlag.ManagerMayManage) !== 0 && (levels & PhisLadderLevels.Manager) === 0) {
+      issues.push(`${describe("secretKinds", index, { id: kind.key })}: ManagerMayManage needs the Manager level on the Add-on's own ladder; declare levels offering Manager or drop the flag`);
+    }
+  });
+
   const ladders: PhisKnownLadders = levels === 0
     ? new Map()
     : new Map([[addonId, { levels, duties: new Set<number>(duties.map((duty) => duty.bit)) }]]);

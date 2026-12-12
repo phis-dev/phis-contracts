@@ -22,6 +22,7 @@ import type {
   PhisEntitlementSubject,
 } from "./entitlements.js";
 import type { PhisProductChangedEventFacts, PhisProductsCapabilityV1 } from "./products.js";
+import type { PhisAddonSecretKind } from "./addon.js";
 import type { PhisCdnCapabilityV1, PhisCdnPublishCapabilityV1 } from "./cdn.js";
 import type { PhisTranslationsCapabilityV1 } from "./translation.js";
 import type { PhisMediaCapabilityV1, PhisMediaReleaseCapabilityV1 } from "./media-library.js";
@@ -333,8 +334,15 @@ export type PhisStorageCapabilityV1 = {
  * is no argument through which another Add-on's reference could be named -- the resolver enforces the
  * same rule a second time, because the two are different kinds of mistake.
  *
- * There is no writer. An operator sets a secret with `phis secret set`; a package that could write its
- * own would be a package that could plant one.
+ * There is no writer, neither for a named secret nor for an instance. An operator sets a secret with
+ * `phis secret set`, and creates, replaces or withdraws an instance in Core's own form
+ * (`PhisSecretInstanceCreateRequest`), which posts from the browser to Core; the Add-on's server never sees the
+ * request or the plaintext. A package that could write its own would be a package that could plant one.
+ *
+ * The four instance methods are optional in the type because a Core before 0.14 does not offer them and an
+ * implementation or a test double written before it has none; Core 0.14 and later always supplies all four
+ * when the manifest declares `secretKinds` or `secretUses`. An Add-on that declares them calls them with
+ * a non-null assertion, or checks once at start.
  */
 export type PhisSecretsCapabilityV1 = {
   /**
@@ -345,8 +353,213 @@ export type PhisSecretsCapabilityV1 = {
    * Site the Add-on runs on -- one credential for one external account, such as a single app
    * registration. The two are never substituted for each other: a Site secret that is missing is
    * `null`, not the shared one.
+   *
+   * Not reinterpreted by instances: `read` names only what the manifest's `secrets` declares, and a name
+   * that starts with `i.` is refused there, so no instance's field can be reached by name.
    */
   read(name: string, scope?: PhisSecretScope): Promise<string | null>;
+  /**
+   * The values of one instance (`secretKinds`, or a kind this Add-on declared in `secretUses` and was
+   * granted), as one consistent set: every field of one `version`, never a mix of two. Public fields are
+   * in `fields` beside the secret ones; an optional field left empty is omitted.
+   *
+   * The instance must belong to this Site and be this Add-on's own or granted to it, of `ref.kind`; any
+   * other id answers `missing`, one answer for unknown, another Site, another kind, another Add-on and not
+   * granted, so ids are no existence oracle. A kind the manifest neither declares in `secretKinds` nor
+   * in `secretUses` throws (`PhisSecretInstanceError`, `invalid`), as `read` does for an undeclared name.
+   * A value that cannot be decrypted throws `unreadable` with a redacted message, never `missing`. The
+   * returned object is frozen and Core never caches plaintext between calls: read at the start of each
+   * call to the external system and do not keep it.
+   */
+  readInstance?(ref: PhisSecretInstanceRef): Promise<PhisSecretInstanceRead>;
+  /**
+   * Metadata of this Site's instances, for pickers and checks: this Add-on's own, and those granted to it.
+   * `kind` narrows. Never carries a secret value; public fields are carried.
+   */
+  listInstances?(query?: { kind?: string }): Promise<PhisSecretInstanceInfo[]>;
+  /**
+   * Records what uses the instance -- a non-secret label of at most `PHIS_SECRET_INSTANCE_BOUND_LABEL_MAX`
+   * characters -- and clears "unused", so Core does not purge it as an abandoned form. Idempotent; the
+   * label may change. Changes a label, not authority: allowed for any instance the caller can read.
+   */
+  bindInstance?(ref: PhisSecretInstanceRef, boundLabel: string): Promise<void>;
+  /**
+   * The Add-on stopped using the instance (its profile was deleted). The instance is kept and shown as
+   * unused; deleting it is the operator's.
+   */
+  releaseInstance?(ref: PhisSecretInstanceRef): Promise<void>;
+};
+
+/**
+ * One instance by its kind and id. The kind is part of the address on purpose: a caller states what it
+ * expects, and an id of another kind is `missing`, not a surprise.
+ */
+export type PhisSecretInstanceRef = { kind: string; id: string };
+
+/**
+ * Where Core keeps an instance's field values: a secret row named `i.<uuid32>.<field lowercased>`, owner
+ * the Add-on, scope Site. Every secret row, these included, is encrypted with its full reference as
+ * additional authenticated data, so a ciphertext cannot be moved between fields or instances.
+ */
+export function phisSecretInstanceFieldName(instanceId: string, field: string): string {
+  return `i.${instanceId.replaceAll("-", "").toLowerCase()}.${field.toLowerCase()}`;
+}
+
+/** Whether a secret name is one of an instance's field rows (starts with `i.`, compared lowercase). */
+export function isPhisSecretInstanceFieldName(name: string): boolean {
+  return name.toLowerCase().startsWith("i.");
+}
+
+/** The longest label of an instance, in characters. */
+export const PHIS_SECRET_INSTANCE_LABEL_MAX = 120;
+/** The longest `bindInstance` label, in characters. */
+export const PHIS_SECRET_INSTANCE_BOUND_LABEL_MAX = 160;
+/**
+ * Days after which Core's scheduler deletes an instance nobody bound and nothing read (an abandoned
+ * form), audited as a purge.
+ */
+export const PHIS_SECRET_INSTANCE_UNUSED_PURGE_DAYS = 7;
+
+/** What an instance is: `withdrawn` keeps the metadata and deletes the values. */
+export type PhisSecretInstanceState = "active" | "withdrawn";
+
+/** What `PhisSecretInstanceInfo` and the Credentials page say about an instance. Never carries a secret value. */
+export type PhisSecretInstanceInfo = {
+  id: string;
+  kind: string;
+  label: string;
+  /** Differs from the caller's own id only for an instance granted to it. */
+  ownerAddonId: string;
+  version: number;
+  state: PhisSecretInstanceState;
+  /** The non-secret fields (`PhisAddonSecretFieldFlag.Public`) as stored, by declared name; empty when withdrawn. */
+  publicFields: Readonly<Record<string, string>>;
+  /** ISO instants. */
+  createdAt: string;
+  rotatedAt: string | null;
+  withdrawnAt: string | null;
+  /** When `readInstance` last decrypted it; null if never. Written at most once a minute. */
+  lastReadAt: string | null;
+  /** What the Add-on said uses it (`bindInstance`); null is "unused". */
+  boundLabel: string | null;
+  /** Add-on ids it is granted to; shown to the owner and the Site's Admin, empty for a grantee. */
+  grantedTo: string[];
+};
+
+/**
+ * What `readInstance` answers. `active`: the whole set of one version -- secret and Public fields by their
+ * declared names. `withdrawn`: nothing to read, an operator took the values away. `missing`: unknown,
+ * another Site, another kind, another Add-on, or not granted; a revoked grant reads like this.
+ */
+export type PhisSecretInstanceRead =
+  | { state: "active"; version: number; fields: Readonly<Record<string, string>> }
+  | { state: "withdrawn"; version: number }
+  | { state: "missing" };
+
+/**
+ * Why Core refused a call about an instance (`PhisSecretInstanceError.code`), with fixed messages: they
+ * carry id, kind and version, never a value or what was typed.
+ *
+ * - `invalid`: the call is not of the contract's shape -- an undeclared kind, an id that is no UUID, a field
+ *   that is unknown, missing, empty where required or longer than its `maxLength` (the message names the
+ *   field, never echoes it), a label too long.
+ * - `forbidden`: the caller may not do this -- not Site Admin, and not a Manager where the kind says
+ *   `ManagerMayManage`; grant or revoke by anyone but the Site's Admin; a kind not `Shareable`.
+ * - `unreadable`: the values exist and cannot be decrypted (key missing or changed, damaged row).
+ * - `not_found`: the instance to change is not there for this caller.
+ * - `conflict`: it is bound, so it cannot be deleted without the Admin's confirmation; or it is withdrawn and
+ *   cannot be replaced (create a new one).
+ *
+ * May grow in a minor release; an unknown code is a refusal like any other.
+ */
+export type PhisSecretInstanceErrorCode = "invalid" | "forbidden" | "unreadable" | "not_found" | "conflict";
+
+/**
+ * What every refused call about an instance throws: an `Error` whose `name` is `"PhisSecretInstanceError"`
+ * and whose `code` says why. Read it with `isPhisSecretInstanceError`, never with `instanceof` or the message.
+ */
+export type PhisSecretInstanceError = Error & {
+  readonly name: "PhisSecretInstanceError";
+  readonly code: PhisSecretInstanceErrorCode;
+};
+
+/** Whether `error` is a refusal about an instance (`PhisSecretInstanceError`), by its `name` and `code`. */
+export function isPhisSecretInstanceError(error: unknown): error is PhisSecretInstanceError {
+  return error instanceof Error && error.name === "PhisSecretInstanceError"
+    && typeof (error as { code?: unknown }).code === "string";
+}
+
+/** What happened to an instance, as `PhisSecretInstanceChangedEventFacts` names it. */
+export type PhisSecretInstanceChangeAction = "created" | "rotated" | "withdrawn" | "deleted" | "granted" | "revoked";
+
+/**
+ * An instance changed: facts only, never a value. Delivered to the owner Add-on and, for `granted` and
+ * `revoked`, to the grantee, if they declare a handler. A handler reads the instance through `readInstance`;
+ * `version` lets it see a rotation without reading. No event is needed for correctness -- `readInstance`
+ * always answers the current state.
+ */
+export type PhisSecretInstanceChangedEventFacts = {
+  event: "secret-instance.changed";
+  subject: {
+    kind: "secret-instance";
+    id: string;
+    /** The instance's kind key (`PhisAddonSecretKind.key`). */
+    secretKind: string;
+    action: PhisSecretInstanceChangeAction;
+    version: number;
+  };
+};
+
+/** `POST /api/site/admin/secrets/instances`. `fields` holds every field of the kind, Public ones too. */
+export type PhisSecretInstanceCreateRequest = {
+  addonId: string;
+  kind: string;
+  label: string;
+  fields: Record<string, string>;
+};
+
+/** `PUT /api/site/admin/secrets/instances/{id}`: the whole set again (an optional field left empty is cleared); raises `version`. */
+export type PhisSecretInstanceReplaceRequest = {
+  label?: string;
+  fields: Record<string, string>;
+};
+
+/** What create, replace and withdraw answer: metadata, never a value. */
+export type PhisSecretInstanceResponse = PhisSecretInstanceInfo;
+
+/** `GET /api/site/admin/secrets/instances?addon&kind`: what the caller may see. `Cache-Control: no-store`. */
+export type PhisSecretInstanceListV1 = { instances: PhisSecretInstanceInfo[] };
+
+/** Bits of `PhisSecretKindViewV1.flags`. */
+export const PhisSecretKindViewFlag = {
+  /** The caller may create, replace and withdraw instances of this kind. */
+  MayManage: 1 << 0,
+  /** The caller may grant instances of this kind (the Site's Admin, for a `Shareable` kind). */
+  MayGrant: 1 << 1,
+} as const;
+
+/** A kind as the Credentials page and `PhiSecretInstanceDialog` render it: from the manifest, filtered to what the caller may see. */
+export type PhisSecretKindViewV1 = {
+  addonId: string;
+  addonName: string;
+  kind: PhisAddonSecretKind;
+  /** `PhisSecretKindViewFlag`. */
+  flags: number;
+  /** Add-ons that declared a use of it (`secretUses`), the candidates a grant can name. */
+  consumers: string[];
+};
+
+/** `GET /api/site/admin/secrets/kinds?addon`. */
+export type PhisSecretKindListV1 = { kinds: PhisSecretKindViewV1[] };
+
+/** One grant of an instance to another Add-on (`PUT|DELETE .../instances/{id}/grants/{addonId}`, listed on the instance). */
+export type PhisSecretInstanceGrantV1 = {
+  instanceId: string;
+  granteeAddonId: string;
+  /** ISO instant. */
+  createdAt: string;
+  /** The Admin who granted; null where the host operator did, with the CLI. */
+  grantedBy: number | null;
 };
 
 /** Which secret `PhisSecretsCapabilityV1.read` names: the Site's own, or the one shared by all Sites. */
@@ -579,7 +792,7 @@ export type PhisAddonCommandHandler = (
  * rather than as a person.
  *
  * Thread delivery is bounded by a synced link. The Payment event reaches its stored consuming Add-on and,
- * for a payment's facts, every Add-on the operator let observe the payment's profile. The entitlement event and the product event reach every enabled Add-on that declares a handler for them. The asset event reaches only the Add-on whose slot it concerns. The user events reach every enabled Add-on that requires `users:v1` and declares a handler for them. The billing document event reaches the document's source Add-on and, where different, its consumer Add-on. The subject kind and event discriminate those two ownership models; approved
+ * for a payment's facts, every Add-on the operator let observe the payment's profile. The entitlement event and the product event reach every enabled Add-on that declares a handler for them. The asset event reaches only the Add-on whose slot it concerns. The user events reach every enabled Add-on that requires `users:v1` and declares a handler for them. The secret instance event reaches the Add-on that owns the instance and, for a grant or its revocation, the grantee, where they require `secrets:v1` and declare a handler. The billing document event reaches the document's source Add-on and, where different, its consumer Add-on. The subject kind and event discriminate those two ownership models; approved
  * Payment facts are delivered through Core's durable owner-directed outbox.
  */
 export type PhisAddonEventFacts =
@@ -593,6 +806,7 @@ export type PhisAddonEventFacts =
   | PhisAssetChangedEventFacts
   | PhisUserRegisteredEventFacts
   | PhisUserChangedEventFacts
+  | PhisSecretInstanceChangedEventFacts
   | PhisBillingDocumentChangedEventFacts
   | {
       event: PhisAddonEmittedEventId;

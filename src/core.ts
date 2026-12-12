@@ -3,6 +3,7 @@ import type { PhisBillingDocumentChangedEventFacts } from "./billing.js";
 import type { PhisEntitlementChangedEventFacts } from "./entitlements.js";
 import type { PhisProductChangedEventFacts } from "./products.js";
 import type { PhisPaymentChangedEventFacts } from "./payments.js";
+import type { PhisSecretInstanceChangedEventFacts } from "./capabilities.js";
 import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts } from "./users.js";
 
 /**
@@ -55,7 +56,11 @@ export const PHIS_CORE_CAPABILITIES = {
    * deleted row collectable rather than merely gone from view.
    */
   assets: "@phis/server/assets:v1",
-  /** Reading the secrets an operator set for this Add-on, and no others. */
+  /**
+   * Reading the secrets an operator set for this Add-on, and no others -- and the instances of the kinds it
+   * declared (`secretKinds`) or was granted (`secretUses`): write-only credentials an operator creates per
+   * Site in Core's own form, which the Add-on reads by an opaque id.
+   */
   secrets: "@phis/server/secrets:v1",
   /** Reading what an operator configured for this Add-on on this Site. */
   settings: "@phis/server/settings:v1",
@@ -160,12 +165,19 @@ export const PHIS_ADDON_EVENTS = {
   userRegistered: "user.registered",
   /** Which groups of a person's data changed, never their values; the handler reads them through `users:v1`. */
   userChanged: "user.changed",
+  /**
+   * A secret instance was created, rotated, withdrawn, deleted, granted or revoked: facts only, never a
+   * value (`PhisSecretInstanceChangedEventFacts`). Reaches the owner Add-on and, for a grant, the
+   * grantee, where they declare a handler and require `secrets:v1`. The bare name is Core's own, as
+   * `user.changed` is; an Add-on's emitted events carry their emitter's id in front.
+   */
+  secretInstanceChanged: "secret-instance.changed",
   /** A billing document was issued, became available, was voided, credited, its payment state changed, it went out, its dunning ended, or fetching it was given up; the handler reads it. */
   billingDocumentChanged: "billing-document.changed",
 } as const;
 
 export type PhisAddonThreadEventId =
-  Exclude<(typeof PHIS_ADDON_EVENTS)[keyof typeof PHIS_ADDON_EVENTS], "payment.changed" | "entitlement.changed" | "product.changed" | "asset.changed" | "user.registered" | "user.changed" | "billing-document.changed">;
+  Exclude<(typeof PHIS_ADDON_EVENTS)[keyof typeof PHIS_ADDON_EVENTS], "payment.changed" | "entitlement.changed" | "product.changed" | "asset.changed" | "user.registered" | "user.changed" | "secret-instance.changed" | "billing-document.changed">;
 
 /** The events Core itself emits: the thread events, the Payment event, the entitlement, product and asset events, the user events, and the billing document event. */
 export type PhisCoreEventId =
@@ -176,6 +188,7 @@ export type PhisCoreEventId =
   | PhisAssetChangedEventFacts["event"]
   | PhisUserRegisteredEventFacts["event"]
   | PhisUserChangedEventFacts["event"]
+  | PhisSecretInstanceChangedEventFacts["event"]
   | PhisBillingDocumentChangedEventFacts["event"];
 
 /**
