@@ -227,7 +227,7 @@ export type PhisTaxCalculateInput = {
   discounts: readonly PhisPaymentDiscount[];
   /**
    * Location evidence besides the address (EU digital supplies); stored with the transaction. `ipCountry`
-   * is what the consumer looked up from `PhisAddonRequestContext.clientIp`, never the address itself.
+   * is what the consumer looked up from `PhisAddonRequestContext.client.ip`, never the address itself.
    */
   evidence?: { ipCountry: string | null } | null;
 };

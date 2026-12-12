@@ -336,11 +336,10 @@ export type PhisAddonSecretDescriptor = {
 };
 
 /**
- * What an Add-on may learn about the client of a request besides its address (`PhisAddonRequestContext.clientIp`),
- * each field asked for in the manifest (`PhisAddonManifestV1.requestContext`). Core reads them from the request
- * and keeps none of them.
+ * What an Add-on may learn about the client of a request, each field asked for in the manifest
+ * (`PhisAddonManifestV1.requestContext`). Core reads them from the request and keeps none of them.
  */
-export const PHIS_CLIENT_FIELDS = ["userAgent", "platform", "languages"] as const;
+export const PHIS_CLIENT_FIELDS = ["ip", "userAgent", "platform", "languages"] as const;
 
 export type PhisClientField = (typeof PHIS_CLIENT_FIELDS)[number];
 
@@ -359,10 +358,12 @@ export const PhisClientFlag = {
 } as const;
 
 /**
- * The client of a request, as Core read it (the address is `clientIp`). A field the manifest did not ask for is `null` (`languages`:
+ * The client of a request, as Core verified it. A field the manifest did not ask for is `null` (`languages`:
  * empty); `flags` carries `GlobalPrivacyControl` regardless.
  */
 export type PhisAddonClient = {
+  /** Counted from the right through the trusted proxies (`TRUST_PROXY`); never a header the visitor writes. */
+  ip: string | null;
   /** At most 512 characters. */
   userAgent: string | null;
   /** From `Sec-CH-UA-Platform` (Chromium, HTTPS), else read from the User-Agent. */
@@ -634,7 +635,7 @@ export type PhisAddonManifestV1 = {
   users?: PhisAddonUsersAccess;
   /**
    * What this Add-on learns about the client of a request (`PhisAddonRequestContext.client`): the fields it
-   * asks for, without duplicates. Absent asks for none; `flags.GlobalPrivacyControl` arrives regardless (the address is `clientIp`, which needs no request). The
+   * asks for, without duplicates. Absent asks for none; `flags.GlobalPrivacyControl` arrives regardless. The
    * Site's admin sees the list, and the Site's privacy notice should name it.
    */
   requestContext?: readonly PhisClientField[];
@@ -747,15 +748,8 @@ export type PhisAddonRequestContext = {
    */
   locale: string | null;
   /**
-   * The visitor's address as Core verified it against its trusted proxies; `null` where no browser stands
-   * behind the request (internal, operator, a command) or Core could not verify one. For what depends on
-   * where a visitor is -- the market a Shop offers, the IP country a tax calculation keeps as evidence --
-   * so an Add-on never reads forwarding headers itself, which a visitor can write. Looked up, never stored.
-   */
-  clientIp: string | null;
-  /**
-   * What else Core read of the client, limited to what the manifest asked for (`requestContext`): User-Agent,
-   * platform, languages and flags. `null` where Core verified no client address (a command, an internal or
+   * The client of this request as Core verified it, limited to what the manifest asked for (`requestContext`):
+   * address, User-Agent, platform, languages, plus flags. `null` where Core verified no client address (a command, an internal or
    * operator call, `TRUST_PROXY=0`, a chain shorter than the hops claimed): the headers are then not known to
    * be a visitor's -- a Site rendering a page calls Core with its own User-Agent. Present on routes and hooks
    * alike. The headers that speak of the client are removed from `headers`; this is the way to them.
