@@ -346,10 +346,9 @@ export type PhisStorageCapabilityV1 = {
  * (`PhisSecretInstanceCreateRequest`), which posts from the browser to Core; the Add-on's server never sees the
  * request or the plaintext. A package that could write its own would be a package that could plant one.
  *
- * The four instance methods are optional in the type because a Core before 0.14 does not offer them and an
- * implementation or a test double written before it has none; Core 0.14 and later always supplies all four
- * when the manifest declares `secretKinds` or `secretUses`. An Add-on that declares them calls them with
- * a non-null assertion, or checks once at start.
+ * The four instance methods are part of the capability from Core 0.14 on and always present. An Add-on
+ * whose manifest declares neither `secretKinds` nor `secretUses` gets `invalid` from `readInstance` for any
+ * kind and an empty list from `listInstances`.
  */
 export type PhisSecretsCapabilityV1 = {
   /**
@@ -378,23 +377,23 @@ export type PhisSecretsCapabilityV1 = {
    * returned object is frozen and Core never caches plaintext between calls: read at the start of each
    * call to the external system and do not keep it.
    */
-  readInstance?(ref: PhisSecretInstanceRef): Promise<PhisSecretInstanceRead>;
+  readInstance(ref: PhisSecretInstanceRef): Promise<PhisSecretInstanceRead>;
   /**
    * Metadata of this Site's instances, for pickers and checks: this Add-on's own, and those granted to it.
    * `kind` narrows. Never carries a secret value; public fields are carried.
    */
-  listInstances?(query?: { kind?: string }): Promise<PhisSecretInstanceInfo[]>;
+  listInstances(query?: { kind?: string }): Promise<PhisSecretInstanceInfo[]>;
   /**
    * Records what uses the instance -- a non-secret label of at most `PHIS_SECRET_INSTANCE_BOUND_LABEL_MAX`
    * characters -- and clears "unused", so Core does not purge it as an abandoned form. Idempotent; the
    * label may change. Changes a label, not authority: allowed for any instance the caller can read.
    */
-  bindInstance?(ref: PhisSecretInstanceRef, boundLabel: string): Promise<void>;
+  bindInstance(ref: PhisSecretInstanceRef, boundLabel: string): Promise<void>;
   /**
    * The Add-on stopped using the instance (its profile was deleted). The instance is kept and shown as
    * unused; deleting it is the operator's.
    */
-  releaseInstance?(ref: PhisSecretInstanceRef): Promise<void>;
+  releaseInstance(ref: PhisSecretInstanceRef): Promise<void>;
 };
 
 /**

@@ -256,10 +256,10 @@ export type PhisCdnCapabilityV1 = {
    * absent: now): `grants` counts mints without `PhisCdnMintFlag.Resume`, `subjects` the distinct subjects
    * among them. Core's own count, kept per mint -- not what a client then downloaded. A key that is not a
    * Private file of this Site, or has no grant in the window, is answered with zeros or left out
-   * (`keys` absent: every Private file with grants). Needs the manifest's `cdn.private`. Optional in the
-   * type: absent from a Core before 0.14, and from test doubles written before it.
+   * (`keys` absent: every Private file with grants). Needs the manifest's `cdn.private`; without it the
+   * call throws `forbidden` (`PhisCdnError`).
    */
-  grantCounts?(query: {
+  grantCounts(query: {
     keys?: readonly string[];
     since: string;
     until?: string;

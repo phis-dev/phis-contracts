@@ -49,8 +49,9 @@ and change at different moments.
 
 ## 0.14.0
 
-Two features whose contract side is complete here; Core and the Add-ons build against it in patches, and
-every addition is optional, so nothing that builds today stops building.
+Two features whose contract side is complete here; Core and the Add-ons build against it in patches.
+The secret instance methods of `secrets:v1` and `cdn:v1.grantCounts` are required members: an
+implementation or test double of either capability supplies them. Everything else added is optional.
 
 **Secret instances** (`secrets:v1`). Operator-managed credentials created at run time, per Site, in Core's
 own form -- the Add-on never sees the plaintext and keeps only an opaque id.
@@ -63,7 +64,7 @@ own form -- the Add-on never sees the plaintext and keeps only an opaque id.
   adds: declaring either needs `secrets:v1`, a `secrets` name may not start with `i.`, and
   `ManagerMayManage` needs the Manager level on the Add-on's ladder.
 - Capability (`/capabilities`): `readInstance`, `listInstances`, `bindInstance`, `releaseInstance` beside
-  `read` (optional in the type, so doubles written before 0.14 still compile), with `PhisSecretInstanceRef`, `PhisSecretInstanceInfo` (carries `publicFields`, never a secret),
+  `read` (required members), with `PhisSecretInstanceRef`, `PhisSecretInstanceInfo` (carries `publicFields`, never a secret),
   `PhisSecretInstanceRead` (`active` / `withdrawn` / `missing`), `PhisSecretInstanceError` and
   `isPhisSecretInstanceError` (`invalid`, `forbidden`, `unreadable`, `not_found`, `conflict`),
   `phisSecretInstanceFieldName` (`i.<uuid32>.<field>`), and the admin shapes
