@@ -1,3 +1,4 @@
+import type { PhisGroupLevel } from "./capabilities.js";
 import type { PhisEntitlementSubject } from "./entitlements.js";
 
 /**
@@ -26,6 +27,12 @@ import type { PhisEntitlementSubject } from "./entitlements.js";
  * every road. Every answer that carries personal data is written to the Site's access log (who, which
  * Add-on, which road, which subjects, which fields), kept as long as the Site's setting says (90 days
  * unless changed).
+ *
+ * A fourth road is narrower than the three: an Add-on that declares `users.shared` (`PhisAddonUsersShared`)
+ * reads, through `addresses`, the address a person handed to it with `shareAddress`, as the staff of its own
+ * ladder -- whoever holds the declared level on it, the Site Admin among them -- and nothing else of that
+ * person. It needs no grant: the manifest states it, the person's choice of the address for a record of the
+ * Add-on is the consent, and every such read is logged (road `shared`).
  *
  * Fields the acting person may not read are absent from the answer, not an error: a list shown to a
  * Supporter and to an Accountant is the same request.
@@ -156,6 +163,20 @@ export type PhisUsersCapabilityV1 = {
    */
   addresses(input: { ids: readonly number[] }): Promise<readonly PhisSiteAddress[]>;
   /**
+   * Hands one of the acting person's own addresses to this Add-on for as long as its records use it: from
+   * then on, `addresses` answers it to whoever holds the manifest's `users.shared.level` on the Add-on's
+   * ladder. Only the person themself may share, only a current address of theirs (not a guest's, not
+   * `Superseded` or `Removed`), and only where the manifest declares `users.shared`. Idempotent. The person
+   * cannot withdraw a share while it is in use; the Add-on ends it (`endAddressShare`) when none of its
+   * records uses the address any more.
+   */
+  shareAddress(input: { addressId: number }): Promise<void>;
+  /**
+   * Ends this Add-on's share of an address, on any road (a manager closing a record, a job). An Add-on can
+   * end only its own. Answers how many shares ended: 1, or 0 where there was none.
+   */
+  endAddressShare(input: { addressId: number }): Promise<{ ended: number }>;
+  /**
    * Writes an address into this Site's book for a person (their own, or by accounting on their behalf)
    * or for a guest (`subject: null`, from a checkout without an account). An entry equal to the person's
    * current one of that kind is answered instead of a second; `replaces` names the address this one
@@ -171,13 +192,21 @@ export type PhisUsersCapabilityV1 = {
 };
 
 /**
+ * Staff of this ladder level read the addresses people shared with the Add-on (`shareAddress`). The level is
+ * one the Add-on's own ladder offers (`levels`), and `users.fields` lists `address`.
+ */
+export type PhisAddonUsersShared = { level: PhisGroupLevel };
+
+/**
  * What a manifest asks of `users:v1`: the fields the Add-on reads at all, and those it reads without an
  * acting person. `background` is a subset of `fields`; it takes effect only once the Site's admin granted
- * it for the Site, and an Add-on without it reads nothing in a job or an event handler.
+ * it for the Site, and an Add-on without it reads nothing in a job or an event handler. `shared` needs no
+ * grant: the declaration suffices, and the Site's admin can revoke every share of the Add-on at any time.
  */
 export type PhisAddonUsersAccess = {
   fields: PhisUserField[];
   background?: PhisUserField[];
+  shared?: PhisAddonUsersShared;
 };
 
 /**
