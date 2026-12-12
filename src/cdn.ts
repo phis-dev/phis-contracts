@@ -15,9 +15,20 @@
  * one exception is small and generated: `put` takes bytes the Add-on made itself -- a signed JSON
  * manifest -- up to `PHIS_CDN_PUT_MAX_BYTES`, under the same names, types and keys.
  *
+ * A file may be Private (`PhisCdnFileFlag.Private`): bytes in a separate private bucket, no plain address,
+ * and `requires` -- the products one of which a person must hold. Core decides the entitlement and mints a
+ * short-lived signed address (`cdn-deliver:v1`, `PhisCdnDeliverCapabilityV1`) that the CDN host verifies; the
+ * bytes never pass Core. An Add-on only says who the person is. Everything about private files is
+ * optional and absent from a server that does not build it yet: a publish with `Private` is then refused
+ * or throws, and an Add-on requiring `cdn-deliver:v1` is refused at install.
+ *
  * A file's key is `<name>/<version>/<file>` and is its whole identity. A key is never written twice,
  * so a URL that delivered a file once delivers the same bytes for as long as it delivers anything.
  */
+
+import type { PhisEntitlementSubject } from "./entitlements.js";
+import { PHIS_SIGNED_DOWNLOAD_MAX_SECONDS, PHIS_SIGNED_DOWNLOAD_MIN_SECONDS } from "./media-storage.js";
+import type { PhisProductId } from "./products.js";
 
 /**
  * One segment of a CDN key: a name or a file name, and the version as far as the version's own pattern
@@ -88,15 +99,69 @@ export const PHIS_CDN_FILE_ARCH_MASK =
 export type PhisCdnFileStorage = "cdn" | "link";
 
 /**
- * Bit flags of `PhisCdnFileV1.flags`.
+ * Bit flags of `PhisCdnFileV1.flags`, and of the `flags` of a publish request.
  *
- * `Private` is reserved for a later tier of gated files (paid downloads behind a signed address). Core sets
- * it on no file today: every file the catalogue holds is public. When the tier comes it is opt-in, and a
- * private file is never returned to a caller that did not ask for it.
+ * `Private`: a gated file. Its bytes live in the Site's separate private bucket, which no public path
+ * reaches, and it carries `requires`: the products one of which a person must hold. Nobody gets a plain
+ * address for it (`url` is `""`); Core mints a short-lived signed one for a person it found entitled
+ * (`PhisCdnDeliverCapabilityV1`). A private file is never returned to a caller that did not ask for it
+ * (`PhisCdnQueryFlag.IncludePrivate`, which the manifest must declare: `PhisAddonCdnDescriptor.private`).
  */
 export const PhisCdnFileFlag = {
   Private: 1 << 0,
 } as const;
+
+/** Every bit `PhisCdnFileFlag` names; a request with another bit throws (`PhisCdnError`, `invalid_input`). */
+export const PHIS_CDN_FILE_FLAG_MASK = PhisCdnFileFlag.Private;
+
+/** The most products one file requires. */
+export const PHIS_CDN_REQUIRES_MAX = 20;
+
+/**
+ * Bits of the `flags` of a read (`PhisCdnQueryV1`, and the queries of `files` and `filesPage`).
+ *
+ * Without `IncludePrivate` a Private file reads as `null` or is not listed, whoever the caller is. With it
+ * the caller needs the manifest's `cdn.private` (`PhisAddonCdnDescriptor`); without the declaration the
+ * call throws `forbidden` (`PhisCdnError`).
+ */
+export const PhisCdnQueryFlag = {
+  IncludePrivate: 1 << 0,
+} as const;
+
+/** Every bit `PhisCdnQueryFlag` names; a read with another bit throws `invalid_input`. */
+export const PHIS_CDN_QUERY_FLAG_MASK = PhisCdnQueryFlag.IncludePrivate;
+
+/** What `cdn:v1.file` is asked besides the key. */
+export type PhisCdnQueryV1 = {
+  /** `PhisCdnQueryFlag`. Absent: 0. */
+  flags?: number;
+};
+
+/**
+ * Why `cdn:v1` or `cdn-deliver:v1` refused a call by throwing (`PhisCdnError.code`). A refusal a caller
+ * could not have known is not thrown: publishing and minting answer it as a result.
+ *
+ * - `invalid_input`: not of the contract's shape -- a key that is no key, a bit nothing names, a TTL
+ *   outside its bounds, a `requires` over `PHIS_CDN_REQUIRES_MAX`.
+ * - `forbidden`: the manifest did not declare it -- `IncludePrivate` or `grantCounts` without
+ *   `cdn.private` -- or the caller is an unverified hook. (A `subject` other than the acting user's
+ *   without `cdn.deliver.onBehalf` is a mint result, `on-behalf-refused`, not this.)
+ *
+ * May grow in a minor release; an unknown code is a refusal like any other.
+ */
+export type PhisCdnErrorCode = "invalid_input" | "forbidden";
+
+/**
+ * What every thrown refusal of the CDN capabilities is: an `Error` whose `name` is `"PhisCdnError"` and whose
+ * `code` says why. Read it with `isPhisCdnError`, never with `instanceof` or the message.
+ */
+export type PhisCdnError = Error & { readonly name: "PhisCdnError"; readonly code: PhisCdnErrorCode };
+
+/** Whether `error` is a refusal of the CDN capabilities (`PhisCdnError`), by its `name` and `code`. */
+export function isPhisCdnError(error: unknown): error is PhisCdnError {
+  return error instanceof Error && error.name === "PhisCdnError"
+    && typeof (error as { code?: unknown }).code === "string";
+}
 
 /** The most files one `filesPage` answers; also the default and the cap of `files`. */
 export const PHIS_CDN_FILES_PAGE_MAX = 500;
@@ -120,7 +185,8 @@ export type PhisCdnFileV1 = {
   /**
    * The file's public address: for `storage: "cdn"` the CDN's base URL and the encoded key, for
    * `storage: "link"` the source's address, which Core recorded when the file was linked. Everything
-   * `cdn:v1` lists is publicly addressable here (`PhisCdnFileFlag`).
+   * `cdn:v1` lists without `IncludePrivate` is publicly addressable here. For a Private file it is the
+   * empty string: there is no plain address, only a minted one (`PhisCdnDeliverCapabilityV1`).
    */
   url: string;
   /**
@@ -139,12 +205,18 @@ export type PhisCdnFileV1 = {
    */
   arch?: number;
   /**
-   * `PhisCdnFileFlag` bits; absent reads as 0. Core sets none today. A listing an Add-on hands to the public
-   * -- a public hook such as the Releases Add-on's `cdn-files`, a download page, an update feed -- skips
-   * every file with `Private` set, whatever it was given, so a private tier added later never leaks a name
-   * through a listing written before it.
+   * `PhisCdnFileFlag` bits; absent reads as 0 (a server before 0.14 sets none). A listing an Add-on hands to
+   * the public -- a public hook such as the Releases Add-on's `cdn-files`, a download page, an update
+   * feed -- skips every file with `Private` set, whatever it was given, unless it states in its own
+   * contract that names of gated files are public.
    */
   flags?: number;
+  /**
+   * The products one of which a person must hold to be handed the file: `1..PHIS_CDN_REQUIRES_MAX` on a
+   * Private file, any-of, `[]` on a public one. Absent from servers before 0.14. Core decides the
+   * entitlement (`entitlements:v1`, `Entitled` or `InGrace`); an Add-on only says who the person is.
+   */
+  requires?: readonly PhisProductId[];
 };
 
 /**
@@ -158,24 +230,40 @@ export type PhisCdnFileV1 = {
 export type PhisCdnCapabilityV1 = {
   /** Whether this Site has a CDN at all. */
   configured(): Promise<boolean>;
-  /** One file by its key, or null when it was never published or has been withdrawn. */
-  file(key: string): Promise<PhisCdnFileV1 | null>;
+  /**
+   * One file by its key, or null when it was never published or has been withdrawn -- and, without
+   * `PhisCdnQueryFlag.IncludePrivate`, when it is Private.
+   */
+  file(key: string, query?: PhisCdnQueryV1): Promise<PhisCdnFileV1 | null>;
   /**
    * The Site's offered files, ordered by name, then newest first within a name.
    *
    * `name` narrows to one name; `limit` defaults to and is capped at 500. A catalogue larger than that is
    * cut without saying so: read it with `filesPage`.
    */
-  files(query?: { name?: string; limit?: number }): Promise<PhisCdnFileV1[]>;
+  files(query?: { name?: string; limit?: number; flags?: number }): Promise<PhisCdnFileV1[]>;
   /**
    * `files` a page at a time, in the same order: `limit` defaults to 100 and is at most
    * `PHIS_CDN_FILES_PAGE_MAX`; `cursor` is the answer's, `null` on the last page, and opaque. A public
    * listing passes the cursor on rather than stopping at one page.
    */
-  filesPage(query?: { name?: string; limit?: number; cursor?: string | null }): Promise<{
+  filesPage(query?: { name?: string; limit?: number; cursor?: string | null; flags?: number }): Promise<{
     files: PhisCdnFileV1[];
     cursor: string | null;
   }>;
+  /**
+   * How often Core minted an address for each Private file, in `[since, until)` (ISO instants; `until`
+   * absent: now): `grants` counts mints without `PhisCdnMintFlag.Resume`, `subjects` the distinct subjects
+   * among them. Core's own count, kept per mint -- not what a client then downloaded. A key that is not a
+   * Private file of this Site, or has no grant in the window, is answered with zeros or left out
+   * (`keys` absent: every Private file with grants). Needs the manifest's `cdn.private`. Optional in the
+   * type: absent from a Core before 0.14, and from test doubles written before it.
+   */
+  grantCounts?(query: {
+    keys?: readonly string[];
+    since: string;
+    until?: string;
+  }): Promise<readonly { key: string; grants: number; subjects: number }[]>;
 };
 
 /**
@@ -223,6 +311,16 @@ export type PhisCdnImportRequestV1 = {
   os?: number;
   /** `PhisCdnFileArch` bits. Absent: 0, not stated. */
   arch?: number;
+  /**
+   * `PhisCdnFileFlag` bits. Absent: 0, a public file. `Private` stores the bytes in the private bucket and
+   * needs `requires`; a Site without one answers `private-not-configured`.
+   */
+  flags?: number;
+  /**
+   * The products one of which the person must hold: required, `1..PHIS_CDN_REQUIRES_MAX`, products Core
+   * knows, with `Private`; refused without it (`requires-invalid`).
+   */
+  requires?: readonly PhisProductId[];
 };
 
 /**
@@ -243,6 +341,10 @@ export type PhisCdnImportRequestV1 = {
  * - `size-mismatch`, `checksum-mismatch`: the source delivered other bytes than it stated.
  * - `source-failed`: the source did not deliver -- an HTTP status, a timeout, DNS, too many redirects.
  * - `storage-failed`: the CDN's storage did not take it.
+ * - `private-not-configured`: `Private` on a Site whose CDN has no private bucket or no signing secret.
+ * - `requires-invalid`: `requires` empty with `Private`, given without it, longer than
+ *   `PHIS_CDN_REQUIRES_MAX`, naming a product Core does not know, or naming one twice.
+ * - `link-not-private`: `Private` asked of a link, which a visitor follows without the Site's credentials.
  */
 export type PhisCdnImportRefusalV1 =
   | "not-configured"
@@ -257,7 +359,10 @@ export type PhisCdnImportRefusalV1 =
   | "size-mismatch"
   | "checksum-mismatch"
   | "source-failed"
-  | "storage-failed";
+  | "storage-failed"
+  | "private-not-configured"
+  | "requires-invalid"
+  | "link-not-private";
 
 /** What an import or a link that succeeded says besides the file, as bits (`flags` of the result). */
 export const PhisCdnPublishResultFlags = {
@@ -310,6 +415,8 @@ export type PhisCdnLinkRefusalV1 = Extract<
   | "host-not-allowed"
   | "content-type-refused"
   | "too-large"
+  | "requires-invalid"
+  | "link-not-private"
 >;
 
 /**
@@ -336,7 +443,7 @@ export const PHIS_CDN_PUT_MAX_BYTES = 16 * 1024 * 1024;
  *
  * A request that is not of this shape -- a segment or `contentType` that is not a string, a `body` that is
  * neither a `Uint8Array` nor a string or that is empty, bits `PhisCdnFileOs`, `PhisCdnFileArch` or
- * `PhisCdnFileFlag` do not accept -- is a fault of the caller and throws.
+ * `PhisCdnFileFlag` do not name -- is a fault of the caller and throws.
  */
 export type PhisCdnPutRequestV1 = {
   /** Checked against `PHIS_CDN_KEY_SEGMENT_PATTERN`; `api` is reserved and refused as `invalid-key`. */
@@ -354,10 +461,12 @@ export type PhisCdnPutRequestV1 = {
   /** `PhisCdnFileArch` bits. Absent: 0, not stated. */
   arch?: number;
   /**
-   * `PhisCdnFileFlag` bits. Absent: 0. Core sets none today, so any bit throws until the tier of private
-   * files exists; `Private` will then be asked for here.
+   * `PhisCdnFileFlag` bits. Absent: 0. A bit `PHIS_CDN_FILE_FLAG_MASK` does not name throws; `Private`
+   * needs `requires`, as for an import.
    */
   flags?: number;
+  /** As for an import: required with `Private`, refused without it. */
+  requires?: readonly PhisProductId[];
 };
 
 /**
@@ -379,6 +488,8 @@ export type PhisCdnPutRefusalV1 = Extract<
   | "too-large"
   | "quota-exceeded"
   | "storage-failed"
+  | "private-not-configured"
+  | "requires-invalid"
 >;
 
 /** What a `put` answers. `flags`: `PhisCdnPublishResultFlags`, 0 for a file published by this call. */
@@ -448,6 +559,11 @@ export type PhisCdnAdminFileV1 = PhisCdnFileV1 & {
   storage: PhisCdnFileStorage;
   os: number;
   arch: number;
+  /**
+   * `PhisCdnAccessFlag` of the access rule of a Private file; absent reads as 0. A server from 0.14 on
+   * states `flags` and `requires` (inherited, `[]` on a public file) and this on every file.
+   */
+  accessFlags?: number;
   state: PhisCdnAdminFileState;
   origin: {
     kind: PhisCdnFileOriginKind;
@@ -464,12 +580,20 @@ export type PhisCdnAdminFileV1 = PhisCdnFileV1 & {
 export const PhisCdnAdminFlags = {
   /** The CDN's storage checks a signed SHA-256 of every part it is sent. */
   VerifiesSha256: 1 << 0,
+  /**
+   * Private files can be published and delivered: the Site has a private bucket and a signing secret
+   * (`phis cdn attach --private-profile`). Without it a Private publish is `private-not-configured`.
+   */
+  SignsAddresses: 1 << 1,
 } as const;
 
 /** The largest page `GET /api/site/admin/cdn` answers. */
 export const PHIS_CDN_ADMIN_PAGE_SIZE_MAX = 200;
 /** The page it answers where the query names none. */
 export const PHIS_CDN_ADMIN_PAGE_SIZE_DEFAULT = 50;
+
+/** Which files the CDN page lists by access: public ones, Private ones, or both. */
+export type PhisCdnAdminAccessFilter = "public" | "private" | "all";
 
 /** What `GET /api/site/admin/cdn` is asked, as its query parameters. */
 export type PhisCdnAdminListQueryV1 = {
@@ -479,6 +603,8 @@ export type PhisCdnAdminListQueryV1 = {
   name?: string;
   /** Absent: `offered`. */
   state?: PhisCdnAdminFileState | "all";
+  /** Absent: `all`. */
+  access?: PhisCdnAdminAccessFilter;
   /** Absent: `publishedAt`. */
   sort?: "publishedAt" | "name";
   /** Absent: `desc`. */
@@ -499,6 +625,8 @@ export type PhisCdnAdminListV1 = {
     profileKey: string;
     /** `PhisCdnAdminFlags`. */
     flags: number;
+    /** The storage profile of the private bucket; null where none is attached, absent from a server before 0.14. */
+    privateProfileKey?: string | null;
   } | null;
   files: PhisCdnAdminFileV1[];
   total: number;
@@ -522,6 +650,10 @@ export type PhisCdnUploadInitV1 = {
   os?: number;
   /** `PhisCdnFileArch` bits. Absent: 0. */
   arch?: number;
+  /** `PhisCdnFileFlag` bits, as for an import. Absent: 0. */
+  flags?: number;
+  /** As for an import: required with `Private`, refused without it. */
+  requires?: readonly PhisProductId[];
   /**
    * Lowercase hex of the SHA-256 of each part, in order, as the Media upload divides a file; one entry for
    * a file of one part. The same key, size and digests resume the upload that is open.
@@ -600,4 +732,152 @@ export type PhisCdnAdoptRequestV1 = { keys: string[] };
 export type PhisCdnAdoptResultV1 = {
   adopted: string[];
   refused: { key: string; reason: string }[];
+};
+
+/**
+ * Bits of `PhisCdnAccessUpdateV1.flags`: rules beside `requires` on how entitlement is judged. Bits are
+ * reserved here so that building one later needs no contracts release.
+ */
+export const PhisCdnAccessFlag = {
+  /**
+   * RESERVED, not built: a person whose entitlement to one of `requires` covered the file's
+   * `publishedAt` is handed the file after the entitlement ended -- a perpetual licence keeps the
+   * versions published within its paid period. Core refuses every bit (`invalid_input`) until it
+   * delivers the rule; nothing else may use this bit.
+   */
+  PublishedWithinPaidPeriod: 1 << 0,
+} as const;
+
+/** Every bit `PhisCdnAccessFlag` names. Core accepts none of them until it builds the rule. */
+export const PHIS_CDN_ACCESS_FLAG_MASK = PhisCdnAccessFlag.PublishedWithinPaidPeriod;
+
+/**
+ * `PUT /api/site/admin/cdn/files/{name}/{version}/{file}/access`, `phis cdn access`: the one thing about a
+ * Private file that can change, audited. The bytes never change. `requires` is the whole new list
+ * (`1..PHIS_CDN_REQUIRES_MAX`, products Core knows); the file must be Private.
+ */
+export type PhisCdnAccessUpdateV1 = {
+  requires: readonly PhisProductId[];
+  /** `PhisCdnAccessFlag`. Absent: 0, which clears them. */
+  flags?: number;
+};
+
+/* ------------------------------------------------------------------------------------------------ */
+/* cdn-deliver:v1                                                                                   */
+/* ------------------------------------------------------------------------------------------------ */
+
+/** The address a minted download has: the part of the path that marks it, never a key's first segment. */
+export const PHIS_CDN_SIGNED_PATH_PREFIX = "/.p/";
+/** The query parameters of a minted address: expiry (Unix seconds), nonce, signature. */
+export const PHIS_CDN_SIGNED_PARAMS = { expires: "e", nonce: "n", signature: "s" } as const;
+/** The length of a mint's nonce, in characters; Core stores it per grant and the CDN host logs it. */
+export const PHIS_CDN_MINT_NONCE_LENGTH = 16;
+
+/**
+ * What the CDN host's signature covers, as nginx `secure_link_md5` is written: `"<e><uri><n> <secret>"`,
+ * the secret as suffix, `uri` the request path from the first `/` as nginx reads `$uri` (the key's
+ * segments percent-decoded, prefixed by `PHIS_CDN_SIGNED_PATH_PREFIX`). The address's `s` is the
+ * base64url of the MD5 of this text. The scheme is stated here so Core and the vhost it renders cannot
+ * drift; computing the digest is theirs.
+ */
+export function phisCdnSignedPayload(expires: number, uri: string, nonce: string, secret: string): string {
+  return `${expires}${uri}${nonce} ${secret}`;
+}
+
+/** The default lifetime of a minted address, in seconds. */
+export const PHIS_CDN_MINT_TTL_DEFAULT_SECONDS = 300;
+/** The shortest, as for any signed download. */
+export const PHIS_CDN_MINT_TTL_MIN_SECONDS = PHIS_SIGNED_DOWNLOAD_MIN_SECONDS;
+/** The longest, as for any signed download. */
+export const PHIS_CDN_MINT_TTL_MAX_SECONDS = PHIS_SIGNED_DOWNLOAD_MAX_SECONDS;
+
+/** Bits of `PhisCdnMintRequestV1.flags`, and echoed in `PhisCdnMintResultV1.flags`. */
+export const PhisCdnMintFlag = {
+  /**
+   * A continuation of a transfer already started -- the client sends `Range: bytes=N-` with N above 0, or
+   * mints again after the CDN host answered `410` -- minted and logged, not counted as a new download.
+   */
+  Resume: 1 << 0,
+} as const;
+
+/** Every bit `PhisCdnMintFlag` names; a request with another bit throws (`invalid_input`). */
+export const PHIS_CDN_MINT_FLAG_MASK = PhisCdnMintFlag.Resume;
+
+/** What `cdn-deliver:v1.mint` is asked. A malformed request (a bad key, a bit nothing names, a TTL out of bounds) throws. */
+export type PhisCdnMintRequestV1 = {
+  /** `<name>/<version>/<file>` of a Private file. */
+  key: string;
+  /**
+   * Whom the file is for. Absent: the acting user's subject. Another subject needs the manifest's
+   * `cdn.deliver.onBehalf` (`on-behalf-refused` otherwise): an Add-on that proved who the person is by
+   * other means, such as a licence key with a device signature. Core still checks `requires` against it.
+   */
+  subject?: PhisEntitlementSubject;
+  /** Absent: `PHIS_CDN_MINT_TTL_DEFAULT_SECONDS`. Outside `PHIS_CDN_MINT_TTL_MIN_SECONDS..MAX`: throws. */
+  ttlSeconds?: number;
+  /** The name the browser saves it as. Absent: the file's own. */
+  fileName?: string;
+  /** `PhisCdnMintFlag`. Absent: 0. */
+  flags?: number;
+};
+
+/**
+ * Who verifies the address. `cdn-host`: the Site's CDN host, with nginx `secure_link` (built in 0.14).
+ * `storage`: the private bucket's own presigned GET, only where the profile declares `PresignedGet` and the
+ * operator says its endpoint is public. The Site's CDN settings pick one; there is no fallback between them.
+ */
+export type PhisCdnAddressViaV1 = "cdn-host" | "storage";
+
+/** A minted address and what the client checks the download against. Never stored by Core, never listed, never cached. */
+export type PhisCdnSignedAddressV1 = {
+  url: string;
+  /** ISO instant. The CDN host checks it at the request's start: a running transfer is not cut off. */
+  expiresAt: string;
+  via: PhisCdnAddressViaV1;
+  sizeBytes: number;
+  /** Lowercase hex SHA-256 of the whole file; the client verifies it at the end. */
+  sha256: string;
+  contentType: string;
+  fileName: string;
+};
+
+/**
+ * Why Core did not mint:
+ * - `not-configured`: no CDN, no private bucket or no signing secret.
+ * - `not-found`: unknown, withdrawn or deleted -- and an unknown key.
+ * - `not-private`: a public file; use its plain address.
+ * - `subject-required`: nobody is acting and no subject was given. An Add-on answers sign-in or `401`
+ *   without asking Core.
+ * - `not-entitled`: the subject holds none of `requires`; the answer carries them.
+ * - `on-behalf-refused`: another subject without `cdn.deliver.onBehalf` in the manifest.
+ */
+export type PhisCdnMintRefusalV1 =
+  | "not-configured"
+  | "not-found"
+  | "not-private"
+  | "subject-required"
+  | "not-entitled"
+  | "on-behalf-refused";
+
+/**
+ * What a mint answers. `ok`: the address, and `flags` as `PhisCdnMintFlag` as recorded on the grant. Not ok:
+ * the refusal; `not-entitled` carries `requires` so a button can link to the shop product without a second read.
+ */
+export type PhisCdnMintResultV1 =
+  | { ok: true; address: PhisCdnSignedAddressV1; flags: number }
+  | { ok: false; refusal: PhisCdnMintRefusalV1; message: string; requires?: readonly PhisProductId[] };
+
+/**
+ * `@phis/server/cdn-deliver:v1`: handing out a Private file.
+ *
+ * Bound to the Site and the calling Add-on; a job, a route or a command gets it, never an unverified hook.
+ * Core decides entitlement from the file's `requires` and `entitlements:v1`; the Add-on authenticates the
+ * person (a session, or a licence proof with a device signature) and asks for an address. One
+ * grant row per mint is Core's count; a mint marked `Resume` is logged, not counted. The counted action is
+ * the mint, so a route answers `302` to the address after calling it. The address is a bearer: whoever holds
+ * a live one fetches that one file until `expiresAt`. Minting for the acting user needs nothing beyond
+ * requiring the capability; minting for another subject needs `cdn.deliver.onBehalf`.
+ */
+export type PhisCdnDeliverCapabilityV1 = {
+  mint(request: PhisCdnMintRequestV1): Promise<PhisCdnMintResultV1>;
 };

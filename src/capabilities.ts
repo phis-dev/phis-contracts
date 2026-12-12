@@ -23,7 +23,7 @@ import type {
 } from "./entitlements.js";
 import type { PhisProductChangedEventFacts, PhisProductsCapabilityV1 } from "./products.js";
 import type { PhisAddonSecretKind } from "./addon.js";
-import type { PhisCdnCapabilityV1, PhisCdnPublishCapabilityV1 } from "./cdn.js";
+import type { PhisCdnCapabilityV1, PhisCdnDeliverCapabilityV1, PhisCdnPublishCapabilityV1 } from "./cdn.js";
 import type { PhisTranslationsCapabilityV1 } from "./translation.js";
 import type { PhisMediaCapabilityV1, PhisMediaReleaseCapabilityV1 } from "./media-library.js";
 import type {
@@ -155,6 +155,13 @@ export type PhisAddonCapabilities = {
    * hook, which publishes nothing under the Site's name.
    */
   cdnPublish?: PhisCdnPublishCapabilityV1;
+  /**
+   * Minting a short-lived signed address for one Private CDN file, after Core checked the person's
+   * entitlement against the file's `requires` (`PhisCdnDeliverCapabilityV1`). Present only where the manifest
+   * requires `@phis/server/cdn-deliver:v1` and Core delivers it; a job, a route or a command gets it, never an
+   * unverified hook.
+   */
+  cdnDeliver?: PhisCdnDeliverCapabilityV1;
   /** Reading Assets of the Site's Media library by id, and whether a visitor is served them. */
   media?: PhisMediaCapabilityV1;
   /** Giving up Media library Assets; Core deletes one nothing references any more. */

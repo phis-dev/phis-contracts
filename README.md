@@ -49,7 +49,7 @@ and change at different moments.
 
 ## 0.14.0
 
-The secret instances feature, whose contract side is complete here; Core and the Add-ons build against it in patches, and
+Two features whose contract side is complete here; Core and the Add-ons build against it in patches, and
 every addition is optional, so nothing that builds today stops building.
 
 **Secret instances** (`secrets:v1`). Operator-managed credentials created at run time, per Site, in Core's
@@ -73,6 +73,29 @@ own form -- the Add-on never sees the plaintext and keeps only an opaque id.
   `PhisSecretInstanceChangedEventFacts`), Core's own and bare-named like `user.changed`.
 - Core's side: every secret row is encrypted with its full reference as AAD; `phis secret rotate-key` and
   `reencrypt` move existing rows (server design, not a contract).
+
+**Paid downloads** (`/cdn`, `cdn-deliver:v1`).
+
+- `PhisCdnFileFlag.Private` is now set by Core; `PhisCdnFileV1.requires` (1 to `PHIS_CDN_REQUIRES_MAX` = 20
+  products, any-of) and an empty `url` for a Private file. Reads hide Private files unless asked
+  (`PhisCdnQueryFlag.IncludePrivate`, which needs the manifest's `cdn.private`); `grantCounts` reads Core's
+  mint counts. Publishing (`import`, `put`, upload init) takes `flags` and `requires`; new refusals
+  `private-not-configured`, `requires-invalid`, `link-not-private`. The admin file carries `accessFlags`
+  beside `flags` and `requires`; the list takes `access`, reports `privateProfileKey` and
+  `PhisCdnAdminFlags.SignsAddresses`; `PhisCdnAccessUpdateV1` changes `requires` of a Private file.
+  `PhisCdnAccessFlag.PublishedWithinPaidPeriod` is reserved: Core refuses every access flag until it builds
+  the rule.
+- `cdn-deliver:v1` (`PhisCdnDeliverCapabilityV1`, `PHIS_CORE_CAPABILITIES.cdnDeliver`, capability field
+  `cdnDeliver`): `mint` checks the entitlement in Core and answers a signed address (`PhisCdnSignedAddressV1`)
+  or a refusal (`PhisCdnMintRefusalV1`, `not-entitled` carries `requires`). `PhisCdnMintFlag.Resume` logs a
+  continuation without counting it. The address scheme is stated (`PHIS_CDN_SIGNED_PATH_PREFIX`,
+  `PHIS_CDN_SIGNED_PARAMS`, `phisCdnSignedPayload`); lifetime 60 to 3600 seconds, 300 by default.
+  `PhisCdnError` / `isPhisCdnError` read the thrown refusals (`invalid_input`, `forbidden`).
+- Manifest `cdn` (`PhisAddonCdnDescriptor`, `readPhisAddonCdnDescriptor`): `private: { reason }` and
+  `deliver: { onBehalf: { reason } }`, shown at install; `private` needs `cdn:v1`, `deliver` needs
+  `cdn-deliver:v1`.
+- `cdn-deliver:v1` is named here before the server release that delivers it, as `cdn-publish:v1` was: an
+  Add-on requiring it is refused at install by a Core that does not deliver it yet.
 
 ## 0.13.1
 
@@ -254,8 +277,10 @@ What it covers:
 - **CDN** -- `cdn:v1` (`PhisCdnCapabilityV1`) reads the Site's CDN catalogue: every file offered under
   the Site's name as `PhisCdnFileV1`, with `storage` (`cdn`, copied into the bucket, or `link`, kept at
   its source), `os` and `arch` (`PhisCdnFileOs`, `PhisCdnFileArch` bits, 0 for not stated). `files`
-  answers at most 500; `filesPage` reads the whole catalogue by cursor. Everything listed is public;
-  `PhisCdnFileFlag.Private` is reserved, set on nothing yet, and a public listing skips it.
+  answers at most 500; `filesPage` reads the whole catalogue by cursor. Everything listed is public
+  unless the caller asks for Private files (`PhisCdnQueryFlag.IncludePrivate`, declared in the manifest's
+  `cdn`); a Private file has `requires` and no plain `url`, and `cdn-deliver:v1` mints its signed address
+  (see 0.14.0).
   `cdn-publish:v1` (`PhisCdnPublishCapabilityV1`, a grant of its own) puts a file in: `import` hands Core
   an https address, a size and a SHA-256, and Core fetches, checks and uploads the bytes itself; `link`
   records the same fields without bytes moving; `put` stores bytes the Add-on generated itself (a signed

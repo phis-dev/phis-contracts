@@ -825,6 +825,15 @@ export type PhisAddonManifestV1 = {
    */
   secretUses?: PhisAddonSecretUse[];
   /**
+   * What this Add-on asks of the Site's CDN beyond reading public files: reading Private files
+   * (`private`) and minting for a subject other than the acting user (`deliver.onBehalf`), each with the
+   * reason the operator reads at install. Absent means neither: it reads public files and, if it requires
+   * `cdn-deliver:v1`, mints for the acting user only. Strictly checked (`readPhisAddonCdnDescriptor`).
+   *
+   * Optional for the reason `settings` is: it arrived after the manifest version was in the wild.
+   */
+  cdn?: PhisAddonCdnDescriptor;
+  /**
    * The levels this Add-on's ladder offers, as `PhisLadderLevels` flags (Member 1, Author 2, Editor 4,
    * Manager 8), Member always among them: exactly the levels its routes, commands, queries, slots and
    * Module pages ask for, plus Member. The ladder is keyed by `addonId`.
@@ -1155,3 +1164,77 @@ export type PhisAddonDesiredState = {
   formatVersion: 1;
   addons: PhisAddonDesiredStateEntry[];
 };
+
+/* ------------------------------------------------------------------------------------------------ */
+/* CDN descriptor                                                                                   */
+/* ------------------------------------------------------------------------------------------------ */
+
+/** The longest `reason` of a CDN declaration, in characters. */
+export const PHIS_ADDON_CDN_REASON_MAX = 200;
+
+/**
+ * What an Add-on asks of the Site's CDN beyond reading public files (`PhisAddonManifestV1.cdn`). Declared,
+ * as `entitlements.delivers` is, because the manifest is covered by the digest: what an installed Add-on
+ * may reach is readable at install, with the reason the operator is shown.
+ */
+export type PhisAddonCdnDescriptor = {
+  /**
+   * Reads Private files (`PhisCdnQueryFlag.IncludePrivate`) and their grant counts. Requires `cdn:v1`;
+   * `IncludePrivate` without it throws `forbidden`.
+   */
+  private?: { reason: string };
+  /**
+   * Mints for a subject other than the acting user's -- a licence route that proved who the person is
+   * without a session. Requires `cdn-deliver:v1`. Minting for the acting user needs no declaration.
+   */
+  deliver?: { onBehalf?: { reason: string } };
+};
+
+const CDN_KEYS: readonly string[] = ["private", "deliver"];
+
+function readCdnReason(value: unknown, where: string, issues: string[]) {
+  if (!isSecretRecord(value)) {
+    issues.push(`${where}: must be an object with reason`);
+    return;
+  }
+  for (const name of Object.keys(value)) {
+    if (name !== "reason") issues.push(`${where}: unknown property "${name}"`);
+  }
+  if (!secretText(value.reason, PHIS_ADDON_CDN_REASON_MAX)) {
+    issues.push(`${where}.reason: must be a trimmed, non-empty text of at most ${PHIS_ADDON_CDN_REASON_MAX} characters (the line the operator reads at install)`);
+  }
+}
+
+/**
+ * Reads a manifest's `cdn` strictly: not an object, an unknown property, a `reason` that is empty,
+ * untrimmed or longer than `PHIS_ADDON_CDN_REASON_MAX`, `deliver.onBehalf` without a reason, or a
+ * descriptor that declares nothing. Absent is no declaration and no issue. That the manifest requires the
+ * capabilities the declarations belong to is judged where the whole manifest is
+ * (`validatePhisAddonManifestAccess`). `cdn` is undefined whenever there is an issue.
+ */
+export function readPhisAddonCdnDescriptor(
+  value: unknown,
+  where = "cdn",
+): { cdn: PhisAddonCdnDescriptor | undefined; issues: string[] } {
+  if (value === undefined) return { cdn: undefined, issues: [] };
+  if (!isSecretRecord(value)) return { cdn: undefined, issues: [`${where}: must be an object with private and/or deliver`] };
+  const issues: string[] = [];
+  for (const name of Object.keys(value)) {
+    if (!CDN_KEYS.includes(name)) issues.push(`${where}: unknown property "${name}"`);
+  }
+  if (value.private === undefined && value.deliver === undefined) {
+    issues.push(`${where}: declares nothing; state private or deliver, or leave cdn out`);
+  }
+  if (value.private !== undefined) readCdnReason(value.private, `${where}.private`, issues);
+  if (value.deliver !== undefined) {
+    if (!isSecretRecord(value.deliver)) {
+      issues.push(`${where}.deliver: must be an object, with onBehalf where it mints for another subject`);
+    } else {
+      for (const name of Object.keys(value.deliver)) {
+        if (name !== "onBehalf") issues.push(`${where}.deliver: unknown property "${name}"`);
+      }
+      if (value.deliver.onBehalf !== undefined) readCdnReason(value.deliver.onBehalf, `${where}.deliver.onBehalf`, issues);
+    }
+  }
+  return issues.length > 0 ? { cdn: undefined, issues } : { cdn: value as PhisAddonCdnDescriptor, issues };
+}

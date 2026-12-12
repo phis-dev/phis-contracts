@@ -87,6 +87,15 @@ export const PHIS_CORE_CAPABILITIES = {
    * is not being able to publish under the Site's name. Delivered from `@phis/server` 0.8.1 on.
    */
   cdnPublish: "@phis/server/cdn-publish:v1",
+  /**
+   * Minting a short-lived signed address for a Private CDN file (`cdn.ts`, `PhisCdnDeliverCapabilityV1`):
+   * Core checks the person's entitlement against the file's `requires`, counts the grant, and the CDN host
+   * verifies the address; the bytes never pass Core. Separate from `cdn`, which only reads, and from
+   * `cdnPublish`. Named here with the contracts release before the server release that delivers it, as
+   * `cdnPublish` was: until Core delivers it an Add-on requiring it is refused at install ("capability not
+   * delivered") and `cdnDeliver` is absent from the capability bag.
+   */
+  cdnDeliver: "@phis/server/cdn-deliver:v1",
   /** The Site's Media library, read-only: an Asset by its id, and whether a visitor is served it. */
   media: "@phis/server/media:v1",
   /**

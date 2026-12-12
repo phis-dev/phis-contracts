@@ -38,6 +38,7 @@ import {
 import {
   PHIS_ADDON_SECRET_INSTANCE_NAME_PREFIX,
   PhisAddonSecretKindFlag,
+  readPhisAddonCdnDescriptor,
   readPhisAddonName,
   readPhisAddonSecretKinds,
   readPhisAddonSecretUses,
@@ -571,6 +572,15 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
       issues.push(`${describe("secretKinds", index, { id: kind.key })}: ManagerMayManage needs the Manager level on the Add-on's own ladder; declare levels offering Manager or drop the flag`);
     }
   });
+
+  const { cdn, issues: cdnIssues } = readPhisAddonCdnDescriptor(manifest.cdn);
+  issues.push(...cdnIssues);
+  if (cdn?.private !== undefined && !requiredCapabilities.includes(PHIS_CORE_CAPABILITIES.cdn)) {
+    issues.push(`cdn.private: requires ${PHIS_CORE_CAPABILITIES.cdn} in requiredCoreCapabilities`);
+  }
+  if (cdn?.deliver !== undefined && !requiredCapabilities.includes(PHIS_CORE_CAPABILITIES.cdnDeliver)) {
+    issues.push(`cdn.deliver: requires ${PHIS_CORE_CAPABILITIES.cdnDeliver} in requiredCoreCapabilities`);
+  }
 
   const ladders: PhisKnownLadders = levels === 0
     ? new Map()
