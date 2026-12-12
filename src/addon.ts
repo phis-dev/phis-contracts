@@ -753,10 +753,9 @@ export type PhisAddonRequestContext = {
    * operator call, `TRUST_PROXY=0`, a chain shorter than the hops claimed): the headers are then not known to
    * be a visitor's -- a Site rendering a page calls Core with its own User-Agent. Present on routes and hooks
    * alike. The headers that speak of the client are removed from `headers`; this is the way to them.
-   * Looked up per request, never stored by Core. Optional so that contexts built before it (a command's, a
-   * test's) stay valid; Core always sets it on routes and hooks, and absent reads as `null`.
+   * Looked up per request, never stored by Core.
    */
-  client?: PhisAddonClient | null;
+  client: PhisAddonClient | null;
   /**
    * What Core hands this request, bound to the Site and actor above.
    *
