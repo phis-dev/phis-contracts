@@ -69,7 +69,7 @@ export type PhisUserDescription = {
 /**
  * What an address is for and where it stands, as bit flags.
  *
- * An address may be a billing, a shipping and a contact address at once. At most one address of a person on a Site
+ * An address may be both a billing and a shipping address. At most one address of a person on a Site
  * carries `DefaultBilling`, at most one `DefaultShipping`; a checkout proposes those and offers the rest.
  */
 export const PhisSiteAddressFlags = {
@@ -90,13 +90,6 @@ export const PhisSiteAddressFlags = {
    * an entry that differs from the current one only in this bit is not the same entry.
    */
   PaperDocuments: 1 << 6,
-  /**
-   * A contact address: the person or organisation named as the holder or contact of something the person
-   * registers through an Add-on -- a domain's holder, for one. A purpose of its own, apart from billing and
-   * shipping, and an address may carry it together with either. An Add-on that needs such an address offers
-   * the person's addresses with this bit.
-   */
-  Contact: 1 << 7,
 } as const;
 
 /**
