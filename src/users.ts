@@ -117,6 +117,19 @@ export type PhisSiteAddress = {
   region: string | null;
   /** ISO 3166-1 alpha-2. */
   country: string;
+  /**
+   * The addressee's own e-mail address where it differs from the account's (the domain holder, a delivery
+   * contact), or null. The profile's own e-mail stays on the person (`PhisUsersCapabilityV1` `email`).
+   * Written trimmed, at most 254 characters, of the shape `local@host.tld` without spaces; Core refuses
+   * anything else.
+   */
+  email: string | null;
+  /**
+   * The addressee's own telephone number where it differs from the account's, or null. As typed, trimmed,
+   * at most 64 characters without control characters -- the same form and width as the profile's `phone`,
+   * which stays on the person.
+   */
+  phone: string | null;
   /** The version it replaced, or null for a first one. */
   replacesId: number | null;
   createdAt: string;
@@ -125,7 +138,7 @@ export type PhisSiteAddress = {
 /** The parts of an address a caller writes; Core keeps the rest. */
 export type PhisSiteAddressInput = Pick<
   PhisSiteAddress,
-  "companyName" | "name" | "line1" | "line2" | "postalCode" | "city" | "region" | "country"
+  "companyName" | "name" | "line1" | "line2" | "postalCode" | "city" | "region" | "country" | "email" | "phone"
 >;
 
 export type PhisUsersCapabilityV1 = {
