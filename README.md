@@ -174,8 +174,10 @@ What it covers:
   own events keep their bare names. `PHIS_ADDON_EVENT_MAX_HOPS` bounds a chain of handlers emitting.
 - **Runtime** -- `PhisAddonRuntimeV1`, `PhisAddonHandler`, `PhisAddonRequestContext`. The artifact
   exports it under the name `phisAddon` (`PhisAddonRuntimeModuleV1`). The request context carries
-  `clientIp`, the visitor's address as Core verified it against its trusted proxies (`null` without a
-  browser), so an Add-on never reads forwarding headers. A handler answers any `Response` -- XML for an
+  `client` (`PhisAddonClient`), the visitor's address, User-Agent, platform and languages as Core verified
+  them, limited to the fields the manifest asks for in `requestContext` (`PHIS_CLIENT_FIELDS`); `null`
+  where no client address was verified, so an Add-on never reads forwarding or client headers, which Core
+  removes from `headers`. Core stores none of it. A handler answers any `Response` -- XML for an
   update feed, a stream, a redirect -- with its own caching headers; Core only adds `x-request-id`.
 - **Secrets** -- `PhisAddonManifestV1.secrets` declares every secret the Add-on reads
   (`PhisAddonSecretDescriptor`: `name`, `scope` `site` or `addon`, `description`, `flags` with
