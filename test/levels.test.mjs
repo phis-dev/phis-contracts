@@ -214,12 +214,15 @@ test("a subject meets a requirement under the Admin and Manager rules", () => {
 /* A manifest's access declarations                                                               */
 /* ---------------------------------------------------------------------------------------------- */
 
+const ALL_DESCRIPTIONS = { member: "Read orders.", author: "Create orders.", editor: "Change orders.", manager: "Manage the shop." };
+
 function manifest(overrides = {}) {
   return {
     addonId: SHOP,
     name: "Shop",
     sourceLocale: "en",
     levels: 15,
+    levelDescriptions: ALL_DESCRIPTIONS,
     duties: [duty(0, "Invoicing")],
     apiRoutes: [
       { id: "account.orders", auth: "site-user", area: "app" },
@@ -458,7 +461,31 @@ test("a manifest asks only for levels it offers, and offers Member", () => {
   assert.match(issues, /commands\[0\] \("order.cancel"\)\.requires\[0\]: @phis\/shop does not offer editor/u);
   assert.match(issues, /does not offer editor/u);
   assert.match(levels.validatePhisAddonManifestAccess(manifest({ levels: 4 })).join("\n"), /levels: must include Member/u);
-  assert.deepEqual(levels.validatePhisAddonManifestAccess(manifest({ levels: 1 | 4 | 8 })), []);
+  assert.deepEqual(levels.validatePhisAddonManifestAccess(manifest({
+    levels: 1 | 4 | 8, levelDescriptions: { member: "Read.", editor: "Edit.", manager: "Manage." },
+  })), []);
+});
+
+test("level descriptions hold exactly the offered levels, each text non-empty and bounded", () => {
+  const issuesOf = (overrides) => levels.validatePhisAddonManifestAccess(manifest(overrides)).join("\n");
+  assert.match(issuesOf({ levelDescriptions: undefined }), /levelDescriptions: required where the manifest declares levels/u);
+  assert.match(issuesOf({ levelDescriptions: { ...ALL_DESCRIPTIONS, manager: undefined } }), /levelDescriptions\.manager: must be a non-empty text/u);
+  assert.match(issuesOf({ levelDescriptions: { ...ALL_DESCRIPTIONS, editor: "  " } }), /levelDescriptions\.editor: must be a non-empty text/u);
+  assert.match(issuesOf({ levelDescriptions: { ...ALL_DESCRIPTIONS, member: "x".repeat(501) } }), /levelDescriptions\.member: must be a non-empty text of at most 500/u);
+  assert.match(issuesOf({ levelDescriptions: { ...ALL_DESCRIPTIONS, owner: "Own." } }), /unknown level "owner"/u);
+  assert.match(issuesOf({ levelDescriptions: [] }), /levelDescriptions: must be an object/u);
+  assert.match(issuesOf({ levels: 1 | 8, requires: undefined, levelDescriptions: ALL_DESCRIPTIONS }), /levelDescriptions\.author: the ladder does not offer author/u);
+  assert.match(issuesOf({ sourceLocale: undefined }), /sourceLocale: required where the manifest declares levels/u);
+  const { levels: _omitted, duties: _duties, ...rest } = manifest({ apiRoutes: [], commands: [], schema: undefined, queries: undefined, groupWriter: undefined });
+  assert.match(levels.validatePhisAddonManifestAccess(rest).join("\n"), /levelDescriptions: a ladder's level descriptions need its levels/u);
+});
+
+test("readPhisAddonLevelDescriptions trims and returns only what the ladder offers", () => {
+  assert.deepEqual(levels.readPhisAddonLevelDescriptions({ member: " Read. ", manager: "Run it." }, 1 | 8), {
+    descriptions: { member: "Read.", manager: "Run it." }, issues: [],
+  });
+  assert.deepEqual(levels.readPhisAddonLevelDescriptions(undefined, 0), { descriptions: {}, issues: [] });
+  assert.equal(levels.readPhisAddonLevelDescriptions({ member: "Read." }, 1 | 8).descriptions.member, undefined, "empty on any issue");
 });
 
 test("an Add-on's known ladder comes from its manifest's levels and duties", () => {

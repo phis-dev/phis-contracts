@@ -20,7 +20,7 @@ import type {
   PhisSecretScope,
 } from "./capabilities.js";
 import type { PhiCmsAreaKey } from "./cms.js";
-import type { PhisAddonDutyDescriptor, PhisLevelRequirement } from "./levels.js";
+import type { PhisAddonDutyDescriptor, PhisAddonLevelDescriptions, PhisLevelRequirement } from "./levels.js";
 import type { PhiSiteGroupKindValue } from "./site-groups.js";
 import type {
   PhisAddonEmittedEventId,
@@ -536,6 +536,16 @@ export type PhisAddonManifestV1 = {
    */
   levels?: number;
   /**
+   * What each level the ladder offers lets a person do in this Add-on, one short plain sentence per level,
+   * keyed by level name (`member`, `author`, `editor`, `manager`): the text beside a level where Teams and
+   * people are granted it. Required exactly where `levels` is declared and holding exactly the levels it
+   * offers, Member included; each text is non-empty and at most as long as a duty's description. Without
+   * `levels` it is refused, and so is a key that is no level. Written in `sourceLocale`, which a manifest
+   * declaring `levels` must state; Core translates it for the reader. Strictly checked
+   * (`readPhisAddonLevelDescriptions`).
+   */
+  levelDescriptions?: PhisAddonLevelDescriptions;
+  /**
    * The duties of this Add-on's ladder: at most five, each on a fixed bit 0 to 4. Absent means none.
    *
    * Duties belong to a ladder, so a manifest declaring them declares `levels` too. Duties are for what does
@@ -591,10 +601,10 @@ export type PhisAddonManifestV1 = {
    * The language the texts this Add-on ships are written in, a locale key Core knows (`en`, `fr`, `pt-BR`):
    * the titles, summaries and descriptions of `products`, what it records through `translations:v1`
    * without naming a language (`@phis/contracts/products`, the source-language rule), and a billing
-   * renderer's words (`PhisBillingRendererProbe.texts`), and the labels and descriptions of its `duties`. An Add-on reads it from its package's
+   * renderer's words (`PhisBillingRendererProbe.texts`), the descriptions of its `levelDescriptions` and the labels and descriptions of its `duties`. An Add-on reads it from its package's
    * `phis.sourceLocale`, the language its Module half is written in; one without a Module half states it here.
    *
-   * Required where the manifest declares `products` or `duties`, requires `translations:v1` or provides
+   * Required where the manifest declares `products`, `levels` or `duties`, requires `translations:v1` or provides
    * `@phis/server/service/billing-renderer`, refused there when absent or not a locale Core knows; absent
    * elsewhere, where the Add-on ships no texts. It never stands
    * for what a person types on the Site through the Add-on's Forms: that is the Site's language, or the

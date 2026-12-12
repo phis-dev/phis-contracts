@@ -116,6 +116,58 @@ export function readPhisAddonLevels(value: unknown, where = "levels"): { levels:
   return { levels: value, issues: [] };
 }
 
+/** The longest level description, in characters: the duty description's. */
+export const PHIS_ADDON_LEVEL_DESCRIPTION_MAX = 500;
+
+/**
+ * What each level a ladder offers lets a person do in it, one short sentence per level, keyed by the level's
+ * name (`PhisGroupLevel`). A ladder that offers a level describes it, and describes no other. The texts are
+ * source texts in the Add-on's `sourceLocale`, which Core translates for the reader like a duty's.
+ */
+export type PhisAddonLevelDescriptions = Partial<Record<PhisGroupLevel, string>>;
+
+/**
+ * Reads a manifest's `levelDescriptions` strictly against the levels the ladder offers (`levels`, the result of
+ * `readPhisAddonLevels`; 0 where the manifest declares none). With levels, it must hold exactly the offered
+ * levels, Member included, each a non-empty text of at most `PHIS_ADDON_LEVEL_DESCRIPTION_MAX` characters; a
+ * missing level, a level the ladder does not offer and an unknown key are issues. Without levels there is
+ * nothing to describe: absent is no issue, anything else is one. `descriptions` is empty whenever there is an
+ * issue.
+ */
+export function readPhisAddonLevelDescriptions(
+  value: unknown,
+  levels: number,
+  where = "levelDescriptions",
+): { descriptions: PhisAddonLevelDescriptions; issues: string[] } {
+  if (levels === 0) {
+    return { descriptions: {}, issues: value === undefined ? [] : [`${where}: a ladder's level descriptions need its levels; declare levels (at least Member) or leave ${where} out`] };
+  }
+  if (value === undefined) {
+    return { descriptions: {}, issues: [`${where}: required where the manifest declares levels; describe each level the ladder offers`] };
+  }
+  if (!isPlainRecord(value)) return { descriptions: {}, issues: [`${where}: must be an object keyed by level name (${PHIS_GROUP_LEVELS.join(", ")})`] };
+  const issues: string[] = [];
+  const descriptions: PhisAddonLevelDescriptions = {};
+  for (const name of Object.keys(value)) {
+    if (!(PHIS_GROUP_LEVELS as readonly string[]).includes(name)) issues.push(`${where}: unknown level "${name}"`);
+  }
+  for (const name of PHIS_GROUP_LEVELS) {
+    const offered = isPhisLadderLevelOffered(levels, phisLevelValue(name));
+    const entry = value[name];
+    if (!offered) {
+      if (entry !== undefined) issues.push(`${where}.${name}: the ladder does not offer ${name} (its levels); describe only the levels it offers`);
+      continue;
+    }
+    const text = typeof entry === "string" ? entry.trim() : "";
+    if (!text || text.length > PHIS_ADDON_LEVEL_DESCRIPTION_MAX) {
+      issues.push(`${where}.${name}: must be a non-empty text of at most ${PHIS_ADDON_LEVEL_DESCRIPTION_MAX} characters`);
+    } else {
+      descriptions[name] = text;
+    }
+  }
+  return issues.length > 0 ? { descriptions: {}, issues } : { descriptions, issues };
+}
+
 /** Whether a ladder offering `offered` (`PhisLadderLevels` flags) offers the stored level `level`. */
 export function isPhisLadderLevelOffered(offered: number, level: unknown): boolean {
   const flag = phisLadderLevelFlag(level);
@@ -478,12 +530,16 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
   issues.push(...readPhisAddonName(manifest.name).issues);
   const { levels, issues: levelIssues } = readPhisAddonLevels(manifest.levels);
   issues.push(...levelIssues);
+  // Malformed levels are already an issue; their descriptions are judged once they read.
+  if (levels > 0 || manifest.levels === undefined) issues.push(...readPhisAddonLevelDescriptions(manifest.levelDescriptions, levels).issues);
   const { duties, issues: dutyIssues } = readPhisAddonDuties(manifest.duties);
   issues.push(...dutyIssues);
   if (manifest.duties !== undefined && manifest.levels === undefined) {
     issues.push("duties: a ladder's duties need its levels; declare levels (at least Member) or leave duties out");
   }
-  if (Array.isArray(manifest.duties) && manifest.duties.length > 0 && (typeof manifest.sourceLocale !== "string" || !manifest.sourceLocale.trim())) {
+  if (manifest.levels !== undefined && (typeof manifest.sourceLocale !== "string" || !manifest.sourceLocale.trim())) {
+    issues.push("sourceLocale: required where the manifest declares levels, whose descriptions are written in it");
+  } else if (Array.isArray(manifest.duties) && manifest.duties.length > 0 && (typeof manifest.sourceLocale !== "string" || !manifest.sourceLocale.trim())) {
     issues.push("sourceLocale: required where the manifest declares duties, whose labels are written in it");
   }
   const ladders: PhisKnownLadders = levels === 0

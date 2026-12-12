@@ -104,6 +104,13 @@ Breaking for Add-ons that ask for levels without declaring them:
   for a level the ladder does not offer. A manifest that asks for levels without declaring `levels` is now
   refused; every first-party Add-on that asks for levels declares them (Shop 13, Licenses 13, Products 5,
   Marketplace 9, Releases 9).
+- `PhisAddonManifestV1.levelDescriptions` (required where `levels` is declared): one short sentence per
+  offered level saying what it lets a person do in this Add-on, keyed by level name
+  (`{ member?, author?, editor?, manager? }`). It holds exactly the offered levels, Member included, each
+  text non-empty and at most 500 characters (a duty description's limit); without `levels`, a level the
+  ladder does not offer or an unknown key it is refused (`readPhisAddonLevelDescriptions`). The texts are in
+  `sourceLocale`, which a manifest declaring `levels` must now state; Core translates them for the reader and
+  answers them as `levelDescriptions` of `GET /api/site/grants`.
 - `PhisKnownLadders` maps a ladder key to `PhisKnownLadder` (`{ levels, duties }`) instead of a set of duty
   bits; `phisAddonKnownLadders(manifest)` builds an Add-on's own entry (empty without `levels`).
 - `isPhisLadderLevelOffered`, `phisEffectiveLadderLevel` (a stored level counts as the highest offered
@@ -621,7 +628,8 @@ carries rights, and a value this release does not name reads as none (`readPhiSi
 
 Ladders: the levels a ladder offers (`PhisLadderLevels` flags, `readPhisAddonLevels`; no declaration is no
 ladder; `phisEffectiveLadderLevel` counts a grant as the highest offered level not above it) and at most
-five duties (`PhisAddonDutyDescriptor`, `readPhisAddonDuties`), the
+five duties (`PhisAddonDutyDescriptor`, `readPhisAddonDuties`), one description per offered level
+(`PhisAddonLevelDescriptions`, `readPhisAddonLevelDescriptions`), the
 conditions that ask for them (`PhisLevelCondition`, `PhisLevelRequirement`, `readPhisLevelRequirement`,
 `readPhisAddonAreaAccess`, `meetsPhisLevelRequirement`, `validatePhisAddonManifestAccess`), and the shapes
 of Core's grant routes: a person's own grant (`PhiLadderGrant`), what a Team carries (`PhiTeamGrants`:
