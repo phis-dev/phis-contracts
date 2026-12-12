@@ -268,6 +268,18 @@ export type PhiFormFieldDeriveDescriptor = {
  * Two fields never own the same place: not the same key, and not one key inside another (`address` and
  * `address.city`), counting `keys` too.
  */
+/** A CSS length: a number of pixels, or a number with `px`, `%`, `em`, `rem`, `vw` or `vh`. */
+export type PhiFormFieldLength = number | `${number}${"px" | "%" | "em" | "rem" | "vw" | "vh"}`;
+
+export type PhiFormFieldSizingDescriptor =
+  | { mode: "content"; minWidth?: PhiFormFieldLength; maxWidth?: PhiFormFieldLength }
+  | { mode: "fixed"; width: PhiFormFieldLength };
+
+export type PhiFormFieldPlaceholderWhenDescriptor = {
+  when: PhiRuntimeConditionExpression;
+  text: PhiFormTextDescriptor;
+};
+
 export type PhiFormFieldDescriptor = {
   key: string;
   /**
@@ -314,6 +326,20 @@ export type PhiFormFieldDescriptor = {
   validation?: readonly PhiFormValidationRuleDescriptor[];
   visibleWhen?: PhiRuntimeConditionExpression;
   disabledWhen?: PhiRuntimeConditionExpression;
+  /**
+   * A placeholder that depends on the Form's values: where `when` holds, `text` is the placeholder; where
+   * it does not, the field's own `placeholder` stands, or none. `when` is a condition like `visibleWhen`
+   * (sources `form` and `controller`) that may not use `optionFlag`; `text` is a Form text, so it is
+   * translated like every placeholder. Meant for what an empty Control cannot say by itself, such as a
+   * secret that is stored and never sent back.
+   */
+  placeholderWhen?: PhiFormFieldPlaceholderWhenDescriptor;
+  /**
+   * The field's own width, where the type's default does not suit: `content` bounds it (`minWidth`,
+   * `maxWidth`), `fixed` sets it (`width`). Absent, the mode is `content`. The renderer refuses it on a
+   * field whose Control has no width.
+   */
+  sizing?: PhiFormFieldSizingDescriptor;
   placement?: PhiFormFieldPlacementDescriptor;
   /**
    * The fields of each entry, for a field whose value is a list of objects -- a list of links, each a
@@ -627,6 +653,57 @@ function readFormConditionExpression(value: unknown, path: string) {
     }
   }
   return expression;
+}
+
+function readFieldPlaceholderWhen(value: unknown, path: string): PhiFormFieldPlaceholderWhenDescriptor | undefined {
+  if (value == null) return undefined;
+  if (!isPhiRecord(value)) throw new Error(`${path} must be an object with "when" and "text".`);
+  for (const key of Object.keys(value)) {
+    if (key !== "when" && key !== "text") throw new Error(`${path} has no "${key}"; it takes "when" and "text".`);
+  }
+  const when = readFormConditionExpression(value.when, `${path}.when`);
+  if (!when) throw new Error(`${path}.when must be a valid runtime condition expression.`);
+  for (const condition of collectPhiRuntimeValueConditions(when)) {
+    if (condition.operator === "optionFlag") {
+      throw new Error(`${path}.when cannot use optionFlag; read a value, as "equals" or "truthy" do.`);
+    }
+  }
+  if (!isPhiRecord(value.text)) throw new Error(`${path}.text must be a Form text: a label reference or a literal.`);
+  return { when, text: readTextDescriptor(value.text, `${path}.text`) };
+}
+
+const FIELD_LENGTH_PATTERN = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(px|%|em|rem|vw|vh)?$/;
+
+function readFieldLength(value: unknown, path: string): PhiFormFieldLength {
+  const match = typeof value === "number"
+    ? (Number.isFinite(value) ? [value.toString(), String(value), "px"] : null)
+    : typeof value === "string" ? FIELD_LENGTH_PATTERN.exec(value.trim()) : null;
+  const amount = match ? Number(match[1]) : Number.NaN;
+  if (!match || !Number.isFinite(amount)) {
+    throw new Error(`${path} must be a CSS length: a number of pixels or a number with px, %, em, rem, vw or vh.`);
+  }
+  const unit = match[2] ?? "px";
+  return (unit === "px" ? amount : `${amount}${unit}`) as PhiFormFieldLength;
+}
+
+function readFieldSizing(value: unknown, path: string): PhiFormFieldSizingDescriptor | undefined {
+  if (value == null) return undefined;
+  if (!isPhiRecord(value)) throw new Error(`${path} must be an object.`);
+  const mode = value.mode ?? "content";
+  if (mode !== "content" && mode !== "fixed") throw new Error(`${path}.mode must be "content" or "fixed".`);
+  const allowed = mode === "fixed" ? ["mode", "width"] : ["mode", "minWidth", "maxWidth"];
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new Error(`${path} has no "${key}" in mode "${mode}".`);
+  }
+  if (mode === "fixed") {
+    if (value.width == null) throw new Error(`${path}.width is required for a fixed width.`);
+    return { mode, width: readFieldLength(value.width, `${path}.width`) };
+  }
+  return {
+    mode,
+    ...(value.minWidth == null ? {} : { minWidth: readFieldLength(value.minWidth, `${path}.minWidth`) }),
+    ...(value.maxWidth == null ? {} : { maxWidth: readFieldLength(value.maxWidth, `${path}.maxWidth`) }),
+  };
 }
 
 function readResponsiveGap(
@@ -1001,6 +1078,8 @@ function readField(value: unknown, path: string): PhiFormFieldDescriptor {
     throw new Error(`${path}.config must be an object.`);
   }
   const placement = readFieldPlacement(value.placement, `${path}.placement`);
+  const placeholderWhen = readFieldPlaceholderWhen(value.placeholderWhen, `${path}.placeholderWhen`);
+  const sizing = readFieldSizing(value.sizing, `${path}.sizing`);
 
   return {
     key: readFieldKey(value.key, `${path}.key`),
@@ -1032,6 +1111,8 @@ function readField(value: unknown, path: string): PhiFormFieldDescriptor {
       : undefined,
     visibleWhen: readFormConditionExpression(value.visibleWhen, `${path}.visibleWhen`),
     disabledWhen: readFormConditionExpression(value.disabledWhen, `${path}.disabledWhen`),
+    ...(placeholderWhen ? { placeholderWhen } : {}),
+    ...(sizing ? { sizing } : {}),
     placement,
     ...(fields ? { fields } : {}),
     config: value.config as Record<string, unknown> | undefined,

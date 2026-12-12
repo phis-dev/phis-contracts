@@ -377,3 +377,47 @@ test("flowing halves pairs fields by what they claim at wide", () => {
   assert.equal(explicitEnd.placement, PHI_FORM_SIDE_END_HALF);
   assert.equal(d.placement, PHI_FORM_SIDE_START_HALF);
 });
+
+test("a field keeps its placeholderWhen and sizing as keys of its own", () => {
+  const when = { source: "form", valuePath: "stored", operator: "truthy" };
+  const text = label("kept", "Stored");
+  const [field] = parsePhiFormDescriptor(form({
+    placeholderWhen: { when, text },
+    sizing: { mode: "fixed", width: "20em" },
+  })).fields;
+  assert.deepEqual(field.placeholderWhen.when, field.visibleWhen ?? parsePhiFormDescriptor(form({ visibleWhen: when })).fields[0].visibleWhen);
+  assert.deepEqual(field.placeholderWhen.text, text);
+  assert.deepEqual(field.sizing, { mode: "fixed", width: "20em" });
+  const [bounded] = parsePhiFormDescriptor(form({ sizing: { minWidth: "144", maxWidth: "50%" } })).fields;
+  assert.deepEqual(bounded.sizing, { mode: "content", minWidth: 144, maxWidth: "50%" });
+  const [none] = parsePhiFormDescriptor(form({})).fields;
+  assert.equal("placeholderWhen" in none, false);
+  assert.equal("sizing" in none, false);
+});
+
+test("a malformed placeholderWhen or sizing is refused", () => {
+  const when = { source: "form", valuePath: "stored", operator: "truthy" };
+  const text = label("kept", "Stored");
+  for (const placeholderWhen of [
+    "x",
+    { when, text, extra: 1 },
+    { when: { nope: 1 }, text },
+    { when: { source: "widget", widgetKey: "a", valuePath: "b", operator: "truthy" }, text },
+    { when: { source: "form", valuePath: "a", operator: "optionFlag", flag: 1 }, text },
+    { when },
+    { when, text: "plain" },
+  ]) {
+    assert.throws(() => parsePhiFormDescriptor(form({ placeholderWhen })), JSON.stringify(placeholderWhen));
+  }
+  for (const sizing of [
+    "wide",
+    { mode: "fill" },
+    { mode: "fixed" },
+    { mode: "fixed", width: "wide" },
+    { mode: "fixed", width: 1, maxWidth: 2 },
+    { mode: "content", width: 1 },
+    { maxWidth: "1em2" },
+  ]) {
+    assert.throws(() => parsePhiFormDescriptor(form({ sizing })), JSON.stringify(sizing));
+  }
+});

@@ -702,6 +702,11 @@ call so a refused write is refused the same way in both. phis stores it and is t
 validates; the site UI declares the keys and reads them while rendering. Core's own account facts stay
 bit flags on the membership and account rows and are not this.
 
+A Form field's `placeholderWhen` (`{ when, text }`: a condition like `visibleWhen`, without `optionFlag`,
+and a Form text) and `sizing` (`{ mode: "content", minWidth?, maxWidth? }` or `{ mode: "fixed", width }`, CSS
+lengths) are descriptor keys of their own, parsed and kept by `parsePhiFormDescriptor`; they are not
+`config` entries, and a `config.sizing` or `config.placeholderWhen` is no longer read.
+
 ## `/controls` and `/conditions`
 
 What a choice control offers (`PhiControlOption`, `readPhiControlOptions`) and the condition grammar a
