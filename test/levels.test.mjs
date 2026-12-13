@@ -298,6 +298,24 @@ test("duties need a source language, a slot nobody judges needs a requirement, a
   assert.match(levels.validatePhisAddonManifestAccess(manifest({ groupWriter: {} })).join("\n"), /groupWriter.requires: required/u);
 });
 
+test("a declared group takes member groups only where it states nest, up to Editor, as a Company or Project", () => {
+  const withGroup = (group) => levels.validatePhisAddonManifestAccess(manifest({ groups: [group] })).join("\n");
+  assert.equal(withGroup({ key: "customers", name: "Customers", kind: 2, nest: { maxLevel: "member" } }), "");
+  assert.equal(withGroup({ key: "projects", name: "Projects", kind: 3, nest: { maxLevel: "editor" } }), "");
+  assert.match(withGroup({ key: "customers", name: "Customers", kind: 2, nest: { maxLevel: "manager" } }), /never carries the Manager level/u);
+  assert.match(withGroup({ key: "customers", name: "Customers", kind: 2, nest: "member" }), /must be \{ maxLevel \}/u);
+  assert.match(withGroup({ key: "staff", name: "Staff", kind: 1, nest: { maxLevel: "member" } }), /only a Company or a Project/u);
+});
+
+test("groupWriter.members names who writes the members of the writer's groups: the Add-on or the Site", () => {
+  const requires = [{ ladder: SHOP, minLevel: "manager" }];
+  assert.deepEqual(levels.validatePhisAddonManifestAccess(manifest({ groupWriter: { requires, members: "site" } })), []);
+  assert.deepEqual(levels.validatePhisAddonManifestAccess(manifest({ groupWriter: { requires, members: "addon" } })), []);
+  for (const members of [true, "Site", "", 1]) {
+    assert.match(levels.validatePhisAddonManifestAccess(manifest({ groupWriter: { requires, members } })).join("\n"), /groupWriter.members: must be "addon" or "site"/u);
+  }
+});
+
 /* ---------------------------------------------------------------------------------------------- */
 /* The levels policy                                                                              */
 /* ---------------------------------------------------------------------------------------------- */

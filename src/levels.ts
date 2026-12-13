@@ -36,6 +36,7 @@ import {
   type PhiLadderKey,
 } from "./access.js";
 import {
+  PHIS_ADDON_GROUP_MEMBER_WRITERS,
   PHIS_ADDON_SECRET_INSTANCE_NAME_PREFIX,
   PhisAddonSecretKindFlag,
   readPhisAddonCdnDescriptor,
@@ -44,12 +45,13 @@ import {
   readPhisAddonSecretUses,
 } from "./addon.js";
 import { PHIS_CORE_CAPABILITIES } from "./core.js";
-import { PHIS_GROUP_LEVELS, type PhisGroupLevel } from "./capabilities.js";
+import { PHIS_GROUP_EDGE_LEVELS, PHIS_GROUP_LEVELS, type PhisGroupLevel } from "./capabilities.js";
 import { PHI_CMS_AREA_BY_KEY, isPhiCmsAreaKey, type PhiCmsAreaKey } from "./cms.js";
 import {
   PHI_GROUP_MEMBERSHIP_LEVELS,
   PhiGroupMembershipFlags,
   readPhiGroupMembershipLevel,
+  PhiSiteGroupKind,
   readPhiSiteGroupKind,
   type PhiGroupMembershipFlagValue,
 } from "./site-groups.js";
@@ -517,8 +519,9 @@ function describe(list: string, index: number, entry: unknown) {
  * `duties` and no condition names its ladder --; `duties` (`readPhisAddonDuties`), with `sourceLocale`
  * required beside them; the Area and
  * requirement of every route and command (`readPhisAddonAreaAccess`); `requires` and `alsoAllowedBy` of
- * every query, `ownerParameter` with `ownerDuty`, and `requires` of every slot; `groupWriter.requires`;
- * the `kind` of every declared group. Conditions resolve against the Add-on's own ladder alone, and a
+ * every query, `ownerParameter` with `ownerDuty`, and `requires` of every slot; `groupWriter.requires` and
+ * `groupWriter.members`;
+ * the `kind` and `nest` of every declared group. Conditions resolve against the Add-on's own ladder alone, and a
  * level they ask for must be one it offers.
  *
  * The vocabulary before ladders is refused by name rather than ignored -- `roles`, `requiresRole`,
@@ -667,13 +670,17 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
 
   if (manifest.groupWriter !== undefined) {
     if (!isPlainRecord(manifest.groupWriter)) {
-      issues.push("groupWriter: must be { requires }");
+      issues.push("groupWriter: must be { requires, members? }");
     } else {
       if (manifest.groupWriter.allowedBy !== undefined) issues.push("groupWriter.allowedBy is gone; state groupWriter.requires");
       if (manifest.groupWriter.requires === undefined) {
         issues.push("groupWriter.requires: required, at least one condition");
       } else {
         issues.push(...readPhisLevelRequirement(manifest.groupWriter.requires, ladders, "groupWriter.requires").issues);
+      }
+      const members = manifest.groupWriter.members;
+      if (members !== undefined && !(PHIS_ADDON_GROUP_MEMBER_WRITERS as readonly unknown[]).includes(members)) {
+        issues.push(`groupWriter.members: must be ${PHIS_ADDON_GROUP_MEMBER_WRITERS.map((value) => JSON.stringify(value)).join(" or ")}; leave it out for "addon"`);
       }
     }
   }
@@ -682,6 +689,17 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
   groups.forEach((group: unknown, index: number) => {
     if (isPlainRecord(group) && readPhiSiteGroupKind(group.kind) === null) {
       issues.push(`${describe("groups", index, group)}: kind must be a PhiSiteGroupKind (Team 1, Company 2, Project 3)`);
+    }
+    if (isPlainRecord(group) && group.nest !== undefined) {
+      const where = `${describe("groups", index, group)}.nest`;
+      // A Company or a Project: the kinds an Add-on's groups are, and the ones an edge may point into.
+      const kind = readPhiSiteGroupKind(group.kind);
+      if (kind !== null && kind !== PhiSiteGroupKind.Company && kind !== PhiSiteGroupKind.Project) {
+        issues.push(`${where}: only a Company or a Project takes member groups`);
+      }
+      if (!isPlainRecord(group.nest) || !(PHIS_GROUP_EDGE_LEVELS as readonly unknown[]).includes(group.nest.maxLevel)) {
+        issues.push(`${where}: must be { maxLevel } with maxLevel ${PHIS_GROUP_EDGE_LEVELS.map((level) => JSON.stringify(level)).join(", ")}; an edge never carries the Manager level`);
+      }
     }
   });
 

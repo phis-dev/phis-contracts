@@ -17,6 +17,7 @@ import type {
   PhisAddonCommandHandler,
   PhisAddonEventHandler,
   PhisAddonJobHandler,
+  PhisGroupEdgeLevel,
   PhisSecretScope,
 } from "./capabilities.js";
 import type { PhiCmsAreaKey } from "./cms.js";
@@ -676,15 +677,34 @@ export function readPhisAddonSecretUses(
  */
 export type PhisAddonGroupWriterDescriptor = {
   requires: PhisLevelRequirement;
+  /**
+   * Who writes the members of the groups this writer makes.
+   *
+   * `"addon"` (absent means it, as before): the Add-on, through `groups:v1` `addMember`/`removeMember`.
+   * `"site"`: the Site's group administration, as for Core's own groups and for the groups the manifest
+   * declares -- Maintainer and Admin, the group's own Manager, and whoever meets `requires` above. The Add-on
+   * then keeps `create` and `retire` but no longer chooses the people: `addMember` and `removeMember`
+   * refuse, so one membership has one writer (owner, 2026-12-13).
+   *
+   * A word rather than a flag because it names who writes, not whether something is on. It sits in the
+   * digest-covered manifest, which is the opt-in: running code cannot hand its groups to the Site, or take
+   * them back, without a release that says so.
+   */
+  members?: "addon" | "site";
 };
+
+/** The values `PhisAddonGroupWriterDescriptor.members` takes. */
+export const PHIS_ADDON_GROUP_MEMBER_WRITERS = ["addon", "site"] as const;
 
 /**
  * A group this Add-on needs on every Site that runs it.
  *
- * Groups are Core's vocabulary about shared rows, so an Add-on cannot invent one at runtime and cannot
- * put anybody in it -- the groups capability reads and grants nothing. What it can do is say which ones
- * it needs, and Core creates them per Site when the Site asks for the Add-on. Who is in them stays with
- * whoever administers the Site, which is the point: a package should not be able to hand out standing.
+ * Groups are Core's vocabulary about shared rows, so an Add-on cannot put anybody in one it declares --
+ * the writer of `groups:v1` refuses a declared group. What it can do is say which ones it needs, and Core
+ * creates them per Site when the Site asks for the Add-on. Who is in them stays with whoever administers
+ * the Site, which is the point: a package should not be able to hand out standing. The Site's group
+ * administration fills them as it fills Core's own groups -- Maintainer and Admin, the group's Manager, and
+ * where the manifest declares a `groupWriter`, whoever meets its `requires` (owner, 2026-12-13).
  *
  * The group carries this Add-on's id as its provider, and Core already filters group claims against the
  * available providers -- so an Add-on's group stops granting anything the moment the Add-on is gone,
@@ -698,6 +718,13 @@ export type PhisAddonGroupDescriptor = {
   description?: string;
   /** What the group is (`PhiSiteGroupKind`), fixed when Core first creates it. */
   kind: PhiSiteGroupKindValue;
+  /**
+   * This declared group takes the Add-on's own groups as members (`groups:v1` `nest`), at most at this
+   * level. Absent, the Add-on nests nothing into it: a declared group is the Site's to fill, and nesting is a
+   * way of filling one, so the manifest has to say so. A Company or a Project only -- an Add-on declares
+   * nothing else (owner, 2026-12-13).
+   */
+  nest?: { maxLevel: PhisGroupEdgeLevel };
 };
 
 /**

@@ -53,6 +53,17 @@ export const PHIS_GROUP_LEVELS = ["member", "author", "editor", "manager"] as co
 export type PhisGroupLevel = (typeof PHIS_GROUP_LEVELS)[number];
 
 /**
+ * The level an edge between two groups carries (`groups:v1` `nest`): what every member of the member group
+ * holds in the group it is nested in. At most Editor -- a group never makes anybody the Manager of another,
+ * because the Manager level administers people, and nesting hands out reach, not administration
+ * (GROUPS_AND_STORAGE.md, "Nested groups"; owner, 2026-12-13).
+ */
+export type PhisGroupEdgeLevel = Exclude<PhisGroupLevel, "manager">;
+
+/** The edge levels, ascending, as a manifest's `nest.maxLevel` and `nest` take them. */
+export const PHIS_GROUP_EDGE_LEVELS = ["member", "author", "editor"] as const satisfies readonly PhisGroupEdgeLevel[];
+
+/**
  * What an actor wants to do to one row.
  *
  * Creating is absent on purpose. There is no row to ask about yet, and whether an Add-on may write at
@@ -691,10 +702,12 @@ export type PhisGroupsCapabilityV1 = {
    * Puts somebody in one of this Add-on's groups, at one level.
    *
    * Refused for a group this Add-on does not own, and for somebody who is not a member of the Site --
-   * a row owned by an account that cannot sign in here is a row nobody can reach.
+   * a row owned by an account that cannot sign in here is a row nobody can reach. Refused as well where
+   * the Site writes these members (`groupWriter.members: "site"`) and for a group the manifest declares:
+   * those are filled in the Site's group administration, and one membership has one writer.
    */
   addMember(input: { groupId: number; userId: number; level: PhisGroupLevel }): Promise<boolean>;
-  /** Takes somebody out again. False where there was nothing to take out. */
+  /** Takes somebody out again. False where there was nothing to take out. Refused where `addMember` is. */
   removeMember(input: { groupId: number; userId: number }): Promise<boolean>;
   /**
    * Retires one of this Add-on's groups.
@@ -703,6 +716,30 @@ export type PhisGroupsCapabilityV1 = {
    * provider-qualified key and releasing it would let a later group of the same name inherit them.
    */
   retire(input: { groupId: number }): Promise<boolean>;
+  /**
+   * Makes one of this Add-on's groups a member of another of its groups, at one level; an upsert, so asking
+   * again rewrites the level.
+   *
+   * Every member of `memberGroupId` then holds `level` in `groupId`, without being written into it one by
+   * one: a policy on `groupId` reaches the members of every group nested into it, and a group made later
+   * needs only its own edge. Reach, not acquaintance -- a member through an edge is no colleague of the
+   * group's direct members, so `members` and `user` never name them (owner, 2026-12-13).
+   *
+   * Only where the manifest declares a `groupWriter` and the actor meets its `requires`. Both groups are
+   * this Add-on's and in service. Into a group the manifest declares only where that group states `nest`,
+   * and at most at its `nest.maxLevel`: a declared group is the Site's to fill, and the manifest is where
+   * the Add-on asks to fill it this way. Refused where the edge would close a cycle, make a chain longer
+   * than three edges, make a group a member of more than eight groups, or give a group more than 10 000
+   * member groups.
+   */
+  nest(input: { groupId: number; memberGroupId: number; level: PhisGroupEdgeLevel }): Promise<boolean>;
+  /** Ends that edge. False where there was none. The same writer as `nest`. */
+  unnest(input: { groupId: number; memberGroupId: number }): Promise<boolean>;
+  /**
+   * The edges between this Add-on's own groups on this Site, retired groups' included: a retired group
+   * relays nothing, and its edges come back with it.
+   */
+  nesting(): Promise<Array<{ groupId: number; memberGroupId: number; level: PhisGroupEdgeLevel }>>;
 };
 
 /**
