@@ -39,7 +39,7 @@ import type { PhisSupportCapabilityV1 } from "./support.js";
 import type { PhisSiteIdentityCapabilityV1 } from "./site-identity.js";
 import type { PhisTaxesCapabilityV1 } from "./taxes.js";
 import type { PhisThreadsCapabilityV1 } from "./threads.js";
-import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts, PhisUsersCapabilityV1 } from "./users.js";
+import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts, PhisUserRemovedEventFacts, PhisUsersCapabilityV1 } from "./users.js";
 
 /**
  * The cumulative group levels, by name -- and the levels of every ladder (`/levels`), which are the same.
@@ -835,7 +835,7 @@ export type PhisAddonCommandHandler = (
  * rather than as a person.
  *
  * Thread delivery is bounded by a synced link. The Payment event reaches its stored consuming Add-on and,
- * for a payment's facts, every Add-on the operator let observe the payment's profile. The entitlement event and the product event reach every enabled Add-on that declares a handler for them. The asset event reaches only the Add-on whose slot it concerns. The user events reach every enabled Add-on that requires `users:v1` and declares a handler for them. The secret instance event reaches the Add-on that owns the instance and, for a grant or its revocation, the grantee, where they require `secrets:v1` and declare a handler. The billing document event reaches the document's source Add-on and, where different, its consumer Add-on. The subject kind and event discriminate those two ownership models; approved
+ * for a payment's facts, every Add-on the operator let observe the payment's profile. The entitlement event and the product event reach every enabled Add-on that declares a handler for them. The asset event reaches only the Add-on whose slot it concerns. The user events reach every enabled Add-on that requires `users:v1` and declares a handler for them; `user.removed` also reaches one that requires `entitlements:v1` instead. The secret instance event reaches the Add-on that owns the instance and, for a grant or its revocation, the grantee, where they require `secrets:v1` and declare a handler. The billing document event reaches the document's source Add-on and, where different, its consumer Add-on. The subject kind and event discriminate those two ownership models; approved
  * Payment facts are delivered through Core's durable owner-directed outbox.
  */
 export type PhisAddonEventFacts =
@@ -849,6 +849,7 @@ export type PhisAddonEventFacts =
   | PhisAssetChangedEventFacts
   | PhisUserRegisteredEventFacts
   | PhisUserChangedEventFacts
+  | PhisUserRemovedEventFacts
   | PhisSecretInstanceChangedEventFacts
   | PhisBillingDocumentChangedEventFacts
   | {

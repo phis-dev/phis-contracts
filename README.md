@@ -47,6 +47,18 @@ and change at different moments.
 @phis/contracts/timeline             the timeline entries
 ```
 
+## Unreleased
+
+- `user.removed` (`PHIS_ADDON_EVENTS.userRemoved`, `PhisUserRemovedEventFacts` in `/users`, member of
+  `PhisCoreEventId` and `PhisAddonEventFacts`, not a thread event): a person is gone from the Site, `scope`
+  `account` or `site`. Delivered per Site to enabled Add-ons that declare a handler and require `users:v1`
+  or `entitlements:v1`. Additive; an Add-on declaring the handler needs a Core that emits it, since an
+  older Core's manifest check refuses an event it does not know.
+- Doc only (`/users`): what becomes of a removed person's addresses (`PhisSiteAddressFlags.Removed`,
+  `PhisSiteAddress`): deleted at once unless a billing document within its retention or a share names
+  them, otherwise `Removed` until nothing does; a guest's address is deleted after 30 days on the same
+  condition. `describe` answers a removed person's subject alone.
+
 ## 0.14.0
 
 Two features whose contract side is complete here; Core and the Add-ons build against it in patches.

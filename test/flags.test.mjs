@@ -94,6 +94,11 @@ test("billing:v1 is a Core capability with its event", () => {
   assert.equal(PHIS_ADDON_EVENTS.billingDocumentChanged, "billing-document.changed");
 });
 
+test("user.removed is a Core event, not a thread event", () => {
+  assert.equal(PHIS_ADDON_EVENTS.userRemoved, "user.removed");
+  assert.equal(Object.values(PHIS_ADDON_EVENTS).filter((event) => event === "user.removed").length, 1);
+});
+
 test("the limits are stated", () => {
   assert.equal(billing.PHIS_BILLING_DOCUMENT_NUMBER_MAX_LENGTH, 40);
   assert.equal(entitlements.PHIS_ENTITLEMENT_LIST_MAX, 500);

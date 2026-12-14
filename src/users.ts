@@ -86,7 +86,11 @@ export const PhisSiteAddressFlags = {
   DefaultShipping: 1 << 3,
   /** A newer version replaced it; records that point at it keep it, nothing new points at it. */
   Superseded: 1 << 4,
-  /** The person removed it while a record still points at it; it is gone from their account and every proposal. */
+  /**
+   * The person removed it, or the person was removed from the Site, while a record still points at it: it
+   * is gone from their account and every proposal. Core deletes it once no billing document within its
+   * retention and no Add-on's share (`shareAddress`) names it any more.
+   */
   Removed: 1 << 5,
   /**
    * The person wants the billing documents made out to this address -- invoices, reminders, credit notes --
@@ -107,8 +111,15 @@ export const PhisSiteAddressFlags = {
  * to, for as long as it is kept. A person removes an address at will: with nothing pointing at it, it is
  * deleted; otherwise it is `Removed` and stays for those records until their retention ends.
  *
+ * When the person is removed from the Site (their account deleted, or their membership of this Site
+ * ended), each of their addresses is deleted at once unless a billing document within its retention or an
+ * Add-on's share names it; such an address becomes `Removed`, loses its defaults and is deleted by Core as
+ * soon as nothing names it any more. A `Removed` address of a person still a member follows the same rule.
+ * An Add-on that needs an address beyond that keeps its own snapshot of it, as an order or an invoice does.
+ *
  * The book is the Site's: a person who gives one Site another address than another sees each Site only
- * its own. A guest's address (an order without an account) is an entry without a subject.
+ * its own. A guest's address (an order without an account) is an entry without a subject; Core deletes it
+ * 30 days after it was written unless a billing document within its retention or a share names it.
  */
 export type PhisSiteAddress = {
   id: number;
@@ -151,7 +162,8 @@ export type PhisSiteAddressInput = Pick<
 export type PhisUsersCapabilityV1 = {
   /**
    * Up to `PHIS_USERS_DESCRIBE_MAX` people, by subject, in the order asked; a subject that is no member
-   * of this Site is answered as the subject alone. Only the fields asked for and readable are filled.
+   * of this Site -- a removed person's among them (`user.removed`) -- is answered as the subject alone.
+   * Only the fields asked for and readable are filled.
    */
   describe(input: {
     subjects: readonly PhisEntitlementSubject[];
@@ -225,4 +237,20 @@ export type PhisUserRegisteredEventFacts = {
 export type PhisUserChangedEventFacts = {
   event: "user.changed";
   subject: { kind: "user"; subject: PhisEntitlementSubject; fields: readonly PhisUserField[] };
+};
+
+/**
+ * A person is gone from this Site: `scope` `account` where their account was deleted, `site` where only
+ * their membership of this Site ended. Facts only. Core has already removed what it holds of them on this
+ * Site -- profile, sign-in data, sessions, private files, the addresses nothing retained names -- and
+ * detached their billing documents; `users:v1` answers the subject alone from then on. The handler removes what the Add-on holds of the subject and keeps only what a retention
+ * period requires, as its own snapshot.
+ *
+ * Delivered once per Site the person had a subject on, to the enabled Add-ons that declare a handler for
+ * it and require `users:v1` or `entitlements:v1` (an Add-on that knows people only by subject, as a
+ * licence does). A handler is idempotent: removing what is already gone is no error.
+ */
+export type PhisUserRemovedEventFacts = {
+  event: "user.removed";
+  subject: { kind: "user"; subject: PhisEntitlementSubject; scope: "account" | "site" };
 };

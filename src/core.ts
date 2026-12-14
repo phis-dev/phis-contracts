@@ -4,7 +4,7 @@ import type { PhisEntitlementChangedEventFacts } from "./entitlements.js";
 import type { PhisProductChangedEventFacts } from "./products.js";
 import type { PhisPaymentChangedEventFacts } from "./payments.js";
 import type { PhisSecretInstanceChangedEventFacts } from "./capabilities.js";
-import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts } from "./users.js";
+import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts, PhisUserRemovedEventFacts } from "./users.js";
 
 /**
  * What Core offers, named once so both sides can spell it the same way.
@@ -175,6 +175,13 @@ export const PHIS_ADDON_EVENTS = {
   /** Which groups of a person's data changed, never their values; the handler reads them through `users:v1`. */
   userChanged: "user.changed",
   /**
+   * A person is gone from the Site: their account was deleted, or they were removed from this Site. Facts
+   * only (`PhisUserRemovedEventFacts`); the handler removes what it holds of the subject and keeps only what
+   * a retention period requires. Reaches every enabled Add-on that declares a handler for it and requires
+   * `users:v1` or `entitlements:v1`.
+   */
+  userRemoved: "user.removed",
+  /**
    * A secret instance was created, rotated, withdrawn, deleted, granted or revoked: facts only, never a
    * value (`PhisSecretInstanceChangedEventFacts`). Reaches the owner Add-on and, for a grant, the
    * grantee, where they declare a handler and require `secrets:v1`. The bare name is Core's own, as
@@ -186,7 +193,7 @@ export const PHIS_ADDON_EVENTS = {
 } as const;
 
 export type PhisAddonThreadEventId =
-  Exclude<(typeof PHIS_ADDON_EVENTS)[keyof typeof PHIS_ADDON_EVENTS], "payment.changed" | "entitlement.changed" | "product.changed" | "asset.changed" | "user.registered" | "user.changed" | "secret-instance.changed" | "billing-document.changed">;
+  Exclude<(typeof PHIS_ADDON_EVENTS)[keyof typeof PHIS_ADDON_EVENTS], "payment.changed" | "entitlement.changed" | "product.changed" | "asset.changed" | "user.registered" | "user.changed" | "user.removed" | "secret-instance.changed" | "billing-document.changed">;
 
 /** The events Core itself emits: the thread events, the Payment event, the entitlement, product and asset events, the user events, and the billing document event. */
 export type PhisCoreEventId =
@@ -197,6 +204,7 @@ export type PhisCoreEventId =
   | PhisAssetChangedEventFacts["event"]
   | PhisUserRegisteredEventFacts["event"]
   | PhisUserChangedEventFacts["event"]
+  | PhisUserRemovedEventFacts["event"]
   | PhisSecretInstanceChangedEventFacts["event"]
   | PhisBillingDocumentChangedEventFacts["event"];
 
