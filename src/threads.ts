@@ -121,6 +121,15 @@ export const PhisThreadMessageFlag = {
    * overwritten by a detected one.
    */
   LangDetected: 1 << 5,
+  /**
+   * Written by a person whose account has since been deleted.
+   *
+   * Core sets it when it deletes the account, in the same transaction that clears the author, so a reader
+   * can tell "a person whose account is gone" from "no person" (`author.kind` is `system`). The author is
+   * still projected as a user, with `userId` 0 and no name: draw it as a deleted account, with neither
+   * avatar nor link. Never set by a caller.
+   */
+  AuthorRemoved: 1 << 6,
 } as const;
 
 /**

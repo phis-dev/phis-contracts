@@ -20,15 +20,17 @@ import { PhisTranslationProbeFlag, PhisTranslationResultFlag } from "../dist/tra
 import { PhiTimelineEntryFlag } from "../dist/timeline.js";
 import { PhisMediaAssetV1Flag } from "../dist/media-library.js";
 import { PhisMediaSourceProbeFlag } from "../dist/media-source.js";
-import { PhisSupportForwardingProbeFlag, PhisSupportForwardRequestFlag } from "../dist/support.js";
+import { PhisSupportForwardingProbeFlag, PhisSupportForwardRequestFlag, PhisSupportTicketEventFlag } from "../dist/support.js";
 import { PhisMediaStorageProbeFlag, PhisMediaStorageProvisionFlag } from "../dist/media-storage.js";
 import { PhiSearchIndexWriteResultFlag, PhiSearchSnippetSegmentFlag } from "../dist/search.js";
-import { PhisThreadReaderFlag } from "../dist/threads.js";
+import { PhisThreadMessageFlag, PhisThreadReaderFlag } from "../dist/threads.js";
 import { PhisAddonInstallationFlag, PhisAddonSecretFlag } from "../dist/addon.js";
 import * as addonIndex from "../dist/addon-index.js";
 import * as cdn from "../dist/cdn.js";
 
 const flagObjects = {
+  PhisThreadMessageFlag,
+  PhisSupportTicketEventFlag,
   PhisPaymentFlag: payments.PhisPaymentFlag,
   PhisPaymentFeatureFlag: payments.PhisPaymentFeatureFlag,
   PhisPaymentStoredFeatureFlag: payments.PhisPaymentStoredFeatureFlag,
@@ -153,4 +155,9 @@ test("0.11.1 adds its bits where the design names them", () => {
   assert.equal(billingRenderer.PhisBillingRenderInputFlag.Preview, 1);
   assert.equal(addonIndex.PhisSiteAddressFlags, users.PhisSiteAddressFlags, "/addon re-exports /users");
   assert.equal(addonIndex.PhisBillingRenderInputFlag, billingRenderer.PhisBillingRenderInputFlag, "/addon re-exports /billing-renderer");
+});
+
+test("the removed-author flags have the bits the schema comments name", () => {
+  assert.equal(PhisThreadMessageFlag.AuthorRemoved, 64);
+  assert.equal(PhisSupportTicketEventFlag.ActorRemoved, 1);
 });

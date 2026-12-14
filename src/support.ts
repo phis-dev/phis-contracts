@@ -72,6 +72,17 @@ export const PhisSupportQueueFlag = {
 } as const;
 
 /**
+ * What is true of one entry of a ticket's history, as bit flags.
+ *
+ * `ActorRemoved` tells an entry whose actor was a person whose account has since been deleted from one
+ * nobody did, which Core wrote itself: both carry no actor. Core sets it when it deletes the account, in
+ * the same transaction that clears the actor. Never set by a caller.
+ */
+export const PhisSupportTicketEventFlag = {
+  ActorRemoved: 1 << 0,
+} as const;
+
+/**
  * Where a ticket stands, as one value rather than as a set of flags.
  *
  * A ladder and not a bag: a ticket is at exactly one of these, and the order is the order work moves
