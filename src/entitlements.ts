@@ -132,7 +132,9 @@ export type PhisEntitlementOrigin =
  * and Core follows it: joining gives the subject an entry on `product` (origin `group`, without an end, quantity
  * 1 on a counted product and null otherwise), leaving revokes that entry, each with `entitlement.changed`.
  * While the product is not `active` joining gives nothing, as a `grant` would be refused; the entries given
- * before stay, as any entry does. A rule set on a group
+ * before stay, as any entry does, and once it is `active` again every member without one is given it. A
+ * member counts only while the group's provider and the provider their membership came from are available
+ * on the Site, as for the member's group claims. A rule set on a group
  * that already has members gives each of them an entry, in batches through Core's event outbox; removing
  * it takes back what it gave. One entry per rule and subject, however many ways the subject is in the
  * group; two rules that both lead to a subject give two entries, and leaving one group takes back only its
