@@ -51,8 +51,13 @@ export type PhisEntitlement = {
   readonly id: number;
   readonly product: PhisProductId;
   readonly subject: PhisEntitlementSubject;
-  /** The Add-on that wrote it, or `PHIS_ENTITLEMENT_CORE_SOURCE`. */
+  /** The Add-on that wrote it, or `PHIS_ENTITLEMENT_CORE_SOURCE` (by hand, or by a group rule: `origin`). */
   readonly source: string;
+  /**
+   * How the entry came to be: stated by its `source` (a purchase, an invitation, staff by hand), or given
+   * by a group rule (`PhisEntitlementGroupRule`) for as long as the subject is a member of that group.
+   */
+  readonly origin: PhisEntitlementOrigin;
   /**
    * The source's own name for it -- an order number -- unique per source and product. Where the order lives
    * in an external system, deriving the reference from its id is the bridge's business: derived, stable,
@@ -103,6 +108,43 @@ export type PhisEntitlement = {
   readonly standing: PhisEntitlementStanding;
   readonly createdAt: string;
   readonly updatedAt: string;
+};
+
+/**
+ * How an entry came to be (`PhisEntitlement.origin`).
+ *
+ * - `source`: its source stated it -- a shop's purchase, an invitation, staff by hand -- and only that source
+ *   changes it or takes it back.
+ * - `group`: Core wrote it because the subject is a member of `groupId` and a group rule gives that group's
+ *   members the product (`PhisEntitlementGroupRule`); its source is `PHIS_ENTITLEMENT_CORE_SOURCE` and its
+ *   reference Core's own. Leaving the group, the rule being removed, or the group no longer relaying its
+ *   members (retired, or its provider gone) revokes this entry and nothing else: what the same subject holds
+ *   by a purchase, an invitation or staff's hand stays. No source's `update` or `revoke` reaches it.
+ */
+export type PhisEntitlementOrigin =
+  | { readonly kind: "source" }
+  | { readonly kind: "group"; readonly groupId: number };
+
+/**
+ * "Members of this group hold this product": a rule Core carries out (`entitlements:v1` `setGroupRule`).
+ *
+ * Who is a member is `groups:v1`'s answer -- directly or through nested groups (`nest`), at any level --
+ * and Core follows it: joining gives the subject an entry on `product` (origin `group`, without an end, quantity
+ * 1 on a counted product and null otherwise), leaving revokes that entry, each with `entitlement.changed`.
+ * While the product is not `active` joining gives nothing, as a `grant` would be refused; the entries given
+ * before stay, as any entry does. A rule set on a group
+ * that already has members gives each of them an entry, in batches through Core's event outbox; removing
+ * it takes back what it gave. One entry per rule and subject, however many ways the subject is in the
+ * group; two rules that both lead to a subject give two entries, and leaving one group takes back only its
+ * own.
+ */
+export type PhisEntitlementGroupRule = {
+  readonly id: number;
+  readonly groupId: number;
+  readonly product: PhisProductId;
+  /** Who set it: an Add-on's id, or `PHIS_ENTITLEMENT_CORE_SOURCE` where staff set it through Core. */
+  readonly setBy: string;
+  readonly createdAt: string;
 };
 
 /** An entry named by its source's reference on a product (`PhisEntitlement.replaces`, `grant`'s `replaces`). */
@@ -486,6 +528,32 @@ export type PhisEntitlementsCapabilityV1 = {
     state: PhisEntitlementDeliveryState;
     link?: PhisEntitlementDeliveryLink | null;
   }): Promise<PhisEntitlement | null>;
+  /**
+   * The group rules this Add-on may see: those on its own groups (`groups:v1`, provider this Add-on) and
+   * those on products it supplies, whoever set them; with `product`, those on that product alone. In id
+   * order. Refusals: `invalid_input`.
+   */
+  groupRules(input: { product?: PhisProductId }): Promise<readonly PhisEntitlementGroupRule[]>;
+  /**
+   * Makes the members of one of this Add-on's own groups hold a product, for as long as they are members
+   * (`PhisEntitlementGroupRule`). An upsert: the rule that exists is answered and nothing changes.
+   *
+   * A rule grants as `grant` does, so the same leave applies: a source the operator allowed for the product,
+   * or the supplier of its own product that carries `PhisProductFlag.Free`. The group is this Add-on's own and
+   * in service -- the members of somebody else's group are not this Add-on's to hand anything to, and a rule
+   * on one would tell it who joined. Staff set rules on any group and product through Core.
+   *
+   * Refusals: `invalid_input` (shape), `not_found` (the group or product is not on this Site), `forbidden`
+   * (another provider's group, a source the operator did not allow), `invalid_state` (the product is not
+   * `active`, the group is retired).
+   */
+  setGroupRule(input: { groupId: number; product: PhisProductId }): Promise<PhisEntitlementGroupRule>;
+  /**
+   * Ends a rule on one of this Add-on's own groups, whoever set it, and revokes every entry it gave (in
+   * batches through the outbox, as it gave them). Null where there is none. Refusals: `invalid_input`,
+   * `forbidden` (another provider's group).
+   */
+  removeGroupRule(input: { groupId: number; product: PhisProductId }): Promise<PhisEntitlementGroupRule | null>;
 };
 
 /**

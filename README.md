@@ -79,6 +79,27 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   `account` or `site`. Delivered per Site to enabled Add-ons that declare a handler and require `users:v1`
   or `entitlements:v1`. Additive; an Add-on declaring the handler needs a Core that emits it, since an
   older Core's manifest check refuses an event it does not know.
+- **`support:v1` `announceDelivery`** (breaking for an implementation or test double: a required method and a
+  required field). `PhisSupportTicket.resolutionToken` (opaque, new at each resolution, null unless
+  `Resolved`) and `announceDelivery({ ticketId, expectedResolution, message, externalRef })` answering
+  `PhisSupportDeliveryAnnouncement` (`"announced" | "alreadyDelivered" | "resolutionChanged"`): the release
+  reply and the start of the requester window in one transaction, deduplicated by `externalRef`.
+- **`billing:v1` `retention?()`** answering `PhisBillingRetention` (`{ years }`); optional until Core offers it
+  (January 2027). The retention rule is stated in UTC: 1 January of the year after `issuedAt`'s year plus
+  `years`.
+- **`PHIS_THREAD_LOCKED_ERROR_CODE`** (`"thread_locked"`): Core's Site routes refuse a message to a locked
+  thread with 409 and this code.
+- **Group rules in `entitlements:v1`** (breaking for an implementation or test double): `PhisEntitlement.origin`
+  (`PhisEntitlementOrigin`: `{ kind: "source" }` or `{ kind: "group", groupId }`), `PhisEntitlementGroupRule`
+  and the methods `groupRules`, `setGroupRule`, `removeGroupRule`. Members of a group -- directly or through
+  nested groups -- hold the rule's product while they are members; Core writes and revokes those entries
+  (origin `group`), and leaving takes back only them. An Add-on sets rules on its own groups, for products
+  it may grant.
+- **Hook redelivery** (`PhisAddonHookVerificationDescriptor.deliveryRetry?`, `PHIS_ADDON_HOOK_DELIVERY_RETRIES`:
+  `"onFailure"`): a verified hook with `deliveryIdHeader` may opt in to having a delivery its handler did not
+  complete accepted again -- claim bound to Site, hook and body digest, a lease and completion token per
+  attempt, 2xx and permanent refusals complete, throws, timeouts and 408/429/5xx release, a running attempt
+  answers 409. Absent: unchanged.
 - Doc only (`/users`): what becomes of a removed person's addresses (`PhisSiteAddressFlags.Removed`,
   `PhisSiteAddress`): deleted at once unless a billing document within its retention or a share names
   them, otherwise `Removed` until nothing does; a guest's address is deleted after 30 days on the same

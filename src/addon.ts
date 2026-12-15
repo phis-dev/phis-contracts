@@ -128,7 +128,41 @@ export type PhisAddonHookVerificationDescriptor = {
   prefix?: string;
   secret: string;
   deliveryIdHeader?: string;
+  /**
+   * What becomes of a delivery whose handler did not complete it (`PHIS_ADDON_HOOK_DELIVERY_RETRIES`). Only
+   * beside `deliveryIdHeader`, by which a delivery is known again.
+   *
+   * Absent: Core claims the delivery id once the signature holds, before the handler runs, and every later
+   * delivery of that id is acknowledged as a duplicate -- also when the first handler failed. That is safe
+   * for a handler that must never run twice, and loses the delivery whenever it fails.
+   *
+   * `onFailure`: a delivery the handler did not complete may be delivered again (by the provider, or by a
+   * person asking it to redeliver) and is then handled again:
+   *
+   * - The signature is checked before every claim, as without it.
+   * - The claim stays keyed by (Add-on, delivery id), and is bound at the first claim to the Site, the hook
+   *   and the digest of the raw body: a redelivery of that id for another Site, hook or body is refused,
+   *   so a retry can never point the original delivery somewhere else.
+   * - Each attempt holds a lease with a completion token of its own. Only the current token settles the
+   *   claim; an attempt whose lease ran out and was taken over settles nothing when it finishes late.
+   * - A handler that answered 2xx completes the claim; a later delivery of the id is acknowledged as a
+   *   duplicate. A permanent refusal (4xx other than 408 and 429) completes it as well: asking again
+   *   would be refused again.
+   * - A handler that threw, ran past its `timeoutMs`, or answered a retryable status (408, 429, 5xx)
+   *   fails the attempt: the claim is released for the next delivery of the id.
+   * - While an attempt holds an unexpired lease, a delivery of the same id is refused with a retryable
+   *   status (`409`), not acknowledged: it is not done yet.
+   *
+   * Core never redelivers by itself; it only stops refusing a redelivery. A handler that opts in must be
+   * safe to run again after a partial run -- idempotent on what it writes.
+   */
+  deliveryRetry?: PhisAddonHookDeliveryRetry;
 };
+
+/** The values of `PhisAddonHookVerificationDescriptor.deliveryRetry`; any other is refused at install. */
+export const PHIS_ADDON_HOOK_DELIVERY_RETRIES = ["onFailure"] as const;
+
+export type PhisAddonHookDeliveryRetry = (typeof PHIS_ADDON_HOOK_DELIVERY_RETRIES)[number];
 
 export type PhisAddonHookDescriptor = {
   id: string;

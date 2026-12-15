@@ -315,9 +315,31 @@ export type PhisSupportTicket = {
     flags: number;
     closePolicy: PhisSupportClosePolicyValue;
   };
+  /**
+   * The resolution the ticket stands at, while it is `Resolved`; null at every other status.
+   *
+   * Opaque: compared, never parsed or built. Core issues a new one each time the ticket is resolved, so a
+   * ticket reopened and resolved again carries another token, and nothing else changes it -- unlike
+   * `updatedAt`, which any activity moves. It is what `announceDelivery` is asked against: an integration
+   * that saw the token when the merge resolved the ticket announces the release of *that* resolution and
+   * no later one.
+   */
+  resolutionToken: string | null;
   createdAt: string;
   updatedAt: string;
 };
+
+/**
+ * What `announceDelivery` did (`PhisSupportCapabilityV1.announceDelivery`).
+ *
+ * - `announced`: the message is in the ticket's conversation and the requester window started, both in one
+ *   transaction.
+ * - `alreadyDelivered`: this resolution was delivered before -- by an earlier release, or by this same call
+ *   delivered twice. Nothing was written.
+ * - `resolutionChanged`: the ticket no longer stands at `expectedResolution` -- reopened, resolved again,
+ *   closed -- so the release does not speak for the work it is at now. Nothing was written.
+ */
+export type PhisSupportDeliveryAnnouncement = "announced" | "alreadyDelivered" | "resolutionChanged";
 
 /**
  * One piece of work on a ticket.
@@ -416,6 +438,29 @@ export type PhisSupportCapabilityV1 = {
    * not resolved or was already delivered.
    */
   markDelivered(ticketId: number): Promise<boolean>;
+  /**
+   * Says the fix is out and tells the requester so, as one step: a reply in the ticket's conversation and
+   * the start of the requester window (`delivered_at`, `AwaitingDelivery` cleared) are written in one
+   * transaction, or neither is.
+   *
+   * Core locks the ticket and compares its `resolutionToken` with `expectedResolution`: another resolution,
+   * or none, answers `resolutionChanged`; a resolution already delivered answers `alreadyDelivered`. The
+   * message is a reply of this Add-on to the ticket's thread, on the terms of `threads:v1` `reply` and
+   * readable by the requester; `externalRef` is this Add-on's reference for it, unique within the Add-on,
+   * and the same reference again answers `alreadyDelivered` rather than writing a second message -- which
+   * is what a release event delivered twice needs.
+   *
+   * The same reach as every other call here: a ticket out of reach is refused. A thread that cannot take
+   * the message -- locked, archived -- refuses the call as `reply` would, and the window does not start: a
+   * window that ran without the notice would close a ticket on a requester who was never told.
+   */
+  announceDelivery(input: {
+    ticketId: number;
+    /** The `resolutionToken` the integration saw when the work it is announcing resolved the ticket. */
+    expectedResolution: string;
+    message: string;
+    externalRef: string;
+  }): Promise<PhisSupportDeliveryAnnouncement>;
 
   /**
    * What one person may still ask for, of one type.

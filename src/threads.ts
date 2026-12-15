@@ -71,9 +71,17 @@ export type PhisThreadStatusValue =
 
 /** What is true of a thread, as bit flags. */
 export const PhisThreadFlag = {
-  /** No new messages are accepted; what is there stays readable. */
+  /**
+   * No new messages are accepted; what is there stays readable.
+   *
+   * A message to a locked thread is refused with a stable code, so a surface can say why rather than show
+   * a failure: Core's Site routes answer `409` with `{ error, code: PHIS_THREAD_LOCKED_ERROR_CODE }`.
+   */
   Locked: 1 << 0,
 } as const;
+
+/** The code of the refusal of a message to a locked thread (`PhisThreadFlag.Locked`): HTTP 409. */
+export const PHIS_THREAD_LOCKED_ERROR_CODE = "thread_locked" as const;
 
 /**
  * What a participant is to the thread, as bit flags.
