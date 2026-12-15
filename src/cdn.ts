@@ -774,14 +774,25 @@ export const PHIS_CDN_SIGNED_PARAMS = { expires: "e", nonce: "n", signature: "s"
 export const PHIS_CDN_MINT_NONCE_LENGTH = 16;
 
 /**
- * What the CDN host's signature covers, as nginx `secure_link_md5` is written: `"<e><uri><n> <secret>"`,
+ * The character between expiry, path and nonce in `phisCdnSignedPayload`. No CDN key holds it
+ * (`PHIS_CDN_KEY_SEGMENT_PATTERN`, `PHIS_CDN_KEY_VERSION_PATTERN`), nor a minted nonce (base64url) or an
+ * expiry (digits), and nginx ends a variable's name before it, so `"$arg_e|$uri|$arg_n ..."` reads as written.
+ */
+export const PHIS_CDN_SIGNED_PAYLOAD_SEPARATOR = "|";
+
+/**
+ * What the CDN host's signature covers, as nginx `secure_link_md5` is written: `"<e>|<uri>|<n> <secret>"`,
  * the secret as suffix, `uri` the request path from the first `/` as nginx reads `$uri` (the key's
  * segments percent-decoded, prefixed by `PHIS_CDN_SIGNED_PATH_PREFIX`). The address's `s` is the
- * base64url of the MD5 of this text. The scheme is stated here so Core and the vhost it renders cannot
- * drift; computing the digest is theirs.
+ * base64url of the MD5 of this text. `PHIS_CDN_SIGNED_PAYLOAD_SEPARATOR` stands between expiry, path and
+ * nonce, so a longer path cannot borrow the start of the nonce: the address of `x.zip.sig` with
+ * `n=.sig<nonce>` signs `"<e>|/.p/x.zip|.sig<nonce> ..."`, not what `x.zip.sig` was minted with. The CDN
+ * host still holds the nonce to `PHIS_CDN_MINT_NONCE_LENGTH` base64url characters. The scheme is stated
+ * here so Core and the vhost it renders cannot drift; computing the digest is theirs.
  */
 export function phisCdnSignedPayload(expires: number, uri: string, nonce: string, secret: string): string {
-  return `${expires}${uri}${nonce} ${secret}`;
+  const sep = PHIS_CDN_SIGNED_PAYLOAD_SEPARATOR;
+  return `${expires}${sep}${uri}${sep}${nonce} ${secret}`;
 }
 
 /** The default lifetime of a minted address, in seconds. */

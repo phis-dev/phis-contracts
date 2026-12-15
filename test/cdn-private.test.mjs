@@ -29,7 +29,13 @@ test("mint lifetime keeps the signed-download bounds", () => {
 
 test("a signed address's payload is the secure_link_md5 text, and its path cannot be a key", () => {
   assert.equal(cdn.phisCdnSignedPayload(1800000000, "/.p/app/1.0/app.dmg", "abcdef0123456789", "s3cret"),
-    "1800000000/.p/app/1.0/app.dmg" + "abcdef0123456789 s3cret");
+    "1800000000|/.p/app/1.0/app.dmg|abcdef0123456789 s3cret");
+  assert.equal(cdn.PHIS_CDN_SIGNED_PAYLOAD_SEPARATOR, "|");
+  // The separator is in no key and no nonce, so a longer path cannot take the nonce's first characters.
+  assert.equal(cdn.PHIS_CDN_KEY_SEGMENT_PATTERN.test("a|b"), false);
+  assert.equal(cdn.PHIS_CDN_KEY_VERSION_PATTERN.test("1|2"), false);
+  assert.notEqual(cdn.phisCdnSignedPayload(1800000000, "/.p/app/1/x.zip.sig", "abcdef0123456789", "s3cret"),
+    cdn.phisCdnSignedPayload(1800000000, "/.p/app/1/x.zip", ".sigabcdef0123456789", "s3cret"));
   assert.equal(cdn.PHIS_CDN_SIGNED_PATH_PREFIX, "/.p/");
   assert.equal(cdn.PHIS_CDN_KEY_SEGMENT_PATTERN.test(".p"), false);
   assert.deepEqual(cdn.PHIS_CDN_SIGNED_PARAMS, { expires: "e", nonce: "n", signature: "s" });
