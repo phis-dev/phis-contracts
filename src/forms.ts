@@ -260,6 +260,90 @@ export type PhiFormFieldDeriveDescriptor = {
 };
 
 /**
+ * Core's button field: a button standing among the fields -- between two of them, in a group under a
+ * heading, beside an input -- and not only in the submit's row. Its key is the site UI's, named here
+ * because what a button carries is the contract's to say (`PhiFormButtonDescriptor`), and a descriptor
+ * phis-server stores has to keep the same rules the renderer draws by.
+ */
+export const PHI_FORM_BUTTON_FIELD_PROVIDER_KEY = "@phis/ui/modules/core/form-field/button" as const;
+
+/**
+ * What a press of a button field does (`PhiFormButtonDescriptor.kind`):
+ *
+ * - `signal` sends the Form's `command` output with the button's word (`phiFormButtonCommand`) and does
+ *   nothing to the Form: no submit, no reset.
+ * - `submit` submits the Form, validated as every submit is, with the pressed button's answer among the
+ *   values (`phiFormButtonAnswer`).
+ */
+export const PHI_FORM_BUTTON_KINDS = ["signal", "submit"] as const;
+
+export type PhiFormButtonKind = (typeof PHI_FORM_BUTTON_KINDS)[number];
+
+/**
+ * What a button field is, beside its key: what a press does, and the fixed value it carries -- after
+ * HTML's `<button name value>`, `key` being the name.
+ *
+ * A button holds no value of its own: nobody fills it in, and it stands in no answer but the one its press
+ * makes. A `submit` button that is pressed adds `{ [key]: value }` to the values that submit sends, and
+ * every other button adds nothing -- not its key, not an empty value. So it is the one field whose value
+ * the descriptor states rather than the person, and a field that carries an `initialValue`,
+ * `defaultValue`, `validation`, `derive`, options, `keys`, entry `fields` or any other part of a value is
+ * refused beside it. Its words are its `controlLabel`, required; `label` is the label column's, as for
+ * any field.
+ *
+ * Several buttons may share a `key` and differ in `value` -- one choice made by pressing, "Save" and
+ * "Save and publish" under `intent` -- and no two buttons share both. A button's key is no other field's
+ * key and does not hold or lie inside one.
+ *
+ * `value` is a non-empty text. A `submit` button states one: its answer is what the handler reads, and
+ * an empty one is read as no answer. A `signal` button may leave it out; its word is then its key.
+ */
+export type PhiFormButtonDescriptor = {
+  kind: PhiFormButtonKind;
+  value?: string;
+};
+
+/** A field of Core's button type: its `fieldProviderKey` is `PHI_FORM_BUTTON_FIELD_PROVIDER_KEY`, and `button` says what it does. */
+export type PhiFormButtonFieldDescriptor = PhiFormFieldDescriptor & {
+  fieldProviderKey: typeof PHI_FORM_BUTTON_FIELD_PROVIDER_KEY;
+  button: PhiFormButtonDescriptor;
+};
+
+/** Whether a field is a button (`PhiFormButtonDescriptor`), which holds no value of its own. */
+export function isPhiFormButtonField(field: PhiFormFieldDescriptor): field is PhiFormButtonFieldDescriptor {
+  return field.fieldProviderKey === PHI_FORM_BUTTON_FIELD_PROVIDER_KEY && field.button !== undefined;
+}
+
+/**
+ * What separates a button's key from its value in the word a `signal` button sends. A button's key
+ * holds none, so the first one in the word ends the key.
+ */
+export const PHI_FORM_BUTTON_COMMAND_SEPARATOR = "=" as const;
+
+/**
+ * The word a `signal` button sends on the Form's `command` output: its key, or `key=value` where it has a
+ * value -- the pair a pressed HTML button writes into a query. The output is a `string` command channel,
+ * whose receiver lists the words it answers (SIGNALS.md); buttons sharing a key are told apart by the
+ * value after the separator.
+ */
+export function phiFormButtonCommand(field: Pick<PhiFormButtonFieldDescriptor, "key" | "button">): string {
+  return field.button.value === undefined
+    ? field.key
+    : `${field.key}${PHI_FORM_BUTTON_COMMAND_SEPARATOR}${field.button.value}`;
+}
+
+/**
+ * What the pressed `submit` button adds to the values its submit sends: `{ [key]: value }`, at the top
+ * of the values as every field's key is. A button that was not pressed adds nothing.
+ */
+export function phiFormButtonAnswer(field: Pick<PhiFormButtonFieldDescriptor, "key" | "button">): Record<string, string> {
+  if (field.button.kind !== "submit" || field.button.value === undefined) {
+    throw new Error(`Form button "${field.key}" is no submit button with a value; it adds nothing to a submit.`);
+  }
+  return { [field.key]: field.button.value };
+}
+
+/**
  * One field of a Form.
  *
  * `key` is where its value stands among the Form's values: a dot path, `address.city` being the `city`
@@ -323,6 +407,11 @@ export type PhiFormFieldDescriptor = {
   emptyOption?: PhiFormEmptyOptionDescriptor;
   /** A value proposed from another field of this Form (`PhiFormFieldDeriveDescriptor`). */
   derive?: PhiFormFieldDeriveDescriptor;
+  /**
+   * What a button field does and carries (`PhiFormButtonDescriptor`): required on a field of
+   * `PHI_FORM_BUTTON_FIELD_PROVIDER_KEY`, refused on any other.
+   */
+  button?: PhiFormButtonDescriptor;
   validation?: readonly PhiFormValidationRuleDescriptor[];
   visibleWhen?: PhiRuntimeConditionExpression;
   disabledWhen?: PhiRuntimeConditionExpression;
@@ -864,6 +953,9 @@ function assertDerivedFieldsReadOtherFields(fields: readonly PhiFormFieldDescrip
     if (!read || read === field) {
       throw new Error(`${path}[${index}].derive.from names "${from}", which is no other field of this Form.`);
     }
+    if (isPhiFormButtonField(read)) {
+      throw new Error(`${path}[${index}].derive.from names "${from}", a button, which holds no value to propose from.`);
+    }
     if (read.derive) {
       throw new Error(`${path}[${index}].derive.from names "${from}", which derives its own value; a proposal is made from a field somebody fills in.`);
     }
@@ -949,22 +1041,24 @@ function readFieldKeys(value: unknown, path: string): Readonly<Record<string, st
 /**
  * Every place among the Form's values is owned by one field: no key twice, counting every field's `keys`,
  * and no key inside another (`address` beside `address.city`), which would be two fields writing the
- * same object.
+ * same object. Buttons are the one exception: several may share a key, the place the pressed one's answer
+ * stands (`PhiFormButtonDescriptor`), which is still no other field's.
  */
 function assertFieldKeysOwnedOnce(fields: readonly PhiFormFieldDescriptor[], path: string) {
-  const owned: { key: string; owner: string }[] = [];
+  const owned: { key: string; owner: string; button: boolean }[] = [];
   fields.forEach((field, index) => {
+    const button = isPhiFormButtonField(field);
     for (const key of [field.key, ...Object.values(field.keys ?? {})]) {
       const owner = `${path}[${index}]`;
       // One field may name places inside its own key (a size at `size` editing `size.width`); two may not.
-      const clash = owned.find((other) => other.key === key
+      const clash = owned.find((other) => (other.key === key && !(button && other.button))
         || (other.owner !== owner && (other.key.startsWith(`${key}.`) || key.startsWith(`${other.key}.`))));
       if (clash) {
         throw new Error(clash.key === key
           ? `${path} contains duplicate key "${key}".`
           : `${path}[${index}] owns "${key}", which overlaps "${clash.key}" of ${clash.owner}.`);
       }
-      owned.push({ key, owner });
+      owned.push({ key, owner, button });
     }
   });
 }
@@ -978,11 +1072,12 @@ function assertOptionValuesOfOneKind(options: readonly PhiFormOptionDescriptor[]
 }
 
 /** One level of fields: the Form's own, or an entry's of a list field. */
-function readFields(value: unknown, path: string): PhiFormFieldDescriptor[] {
+function readFields(value: unknown, path: string, entries: boolean): PhiFormFieldDescriptor[] {
   if (!Array.isArray(value)) {
     throw new Error(`${path} must be an array.`);
   }
   const fields = value.map((field, index) => readField(field, `${path}[${index}]`));
+  assertButtonsOwnTheirAnswers(fields, path, entries);
   assertFieldKeysOwnedOnce(fields, path);
   assertOptionFlagConditionsNameChoiceFields(fields, path);
   assertDerivedFieldsReadOtherFields(fields, path);
@@ -1039,10 +1134,95 @@ function readFieldPlacement(
   return { ...(label ? { label } : {}), ...(control ? { control } : {}) };
 }
 
+/** What a button refuses beside it: every part of a value somebody fills in (`PhiFormButtonDescriptor`). */
+const PHI_FORM_BUTTON_REFUSED_PROPERTIES = [
+  "keys",
+  "placeholder",
+  "placeholderWhen",
+  "autoComplete",
+  "initialValue",
+  "defaultValue",
+  "whenEmpty",
+  "readOnly",
+  "translatable",
+  "options",
+  "optionsProvider",
+  "emptyOption",
+  "derive",
+  "validation",
+  "fields",
+] as const;
+
+/**
+ * A field's `button`: required on Core's button field and refused on any other, a known `kind`, and a
+ * `value` that is a non-empty text, required where the button submits. A button carries nothing a person
+ * fills in, so every part of such a value is refused beside it, and its words, `controlLabel`, are required.
+ */
+function readButton(value: Record<string, unknown>, fieldProviderKey: string, path: string): PhiFormButtonDescriptor | undefined {
+  if (fieldProviderKey !== PHI_FORM_BUTTON_FIELD_PROVIDER_KEY) {
+    if (value.button !== undefined) {
+      throw new Error(`${path}.button belongs to a field of ${PHI_FORM_BUTTON_FIELD_PROVIDER_KEY}.`);
+    }
+    return undefined;
+  }
+  const button = value.button;
+  if (!isPhiRecord(button)) {
+    throw new Error(`${path}.button must say what the button does: { kind, value? }.`);
+  }
+  const unknown = Object.keys(button).find((name) => name !== "kind" && name !== "value");
+  if (unknown !== undefined) {
+    throw new Error(`${path}.button.${unknown} is not part of a button; it has a kind and a value.`);
+  }
+  if (!(PHI_FORM_BUTTON_KINDS as readonly unknown[]).includes(button.kind)) {
+    throw new Error(`${path}.button.kind must be ${PHI_FORM_BUTTON_KINDS.map((kind) => `"${kind}"`).join(" or ")}.`);
+  }
+  const kind = button.kind as PhiFormButtonKind;
+  if (button.value !== undefined && (typeof button.value !== "string" || !button.value.trim())) {
+    throw new Error(`${path}.button.value must be a non-empty text.`);
+  }
+  if (kind === "submit" && button.value === undefined) {
+    throw new Error(`${path}.button.value is required on a submit button: it is the answer its press adds to the values.`);
+  }
+  for (const name of PHI_FORM_BUTTON_REFUSED_PROPERTIES) {
+    if (value[name] !== undefined) {
+      throw new Error(`${path}.${name} is refused on a button, which holds no value somebody fills in.`);
+    }
+  }
+  if (value.controlLabel == null) {
+    throw new Error(`${path}.controlLabel is required on a button: it is the button's words.`);
+  }
+  return { kind, ...(button.value === undefined ? {} : { value: button.value as string }) };
+}
+
+/**
+ * The buttons of one level of fields: on the Form's own level only -- a list's entries submit and signal
+ * nothing of their own -- with no separator in a key, since the word a signal button sends ends its key
+ * at the first one, and no two sharing both key and value, which would be one answer given twice.
+ */
+function assertButtonsOwnTheirAnswers(fields: readonly PhiFormFieldDescriptor[], path: string, entries: boolean) {
+  const answers = new Set<string>();
+  fields.forEach((field, index) => {
+    if (!isPhiFormButtonField(field)) return;
+    if (entries) {
+      throw new Error(`${path}[${index}] is a button, which stands among a Form's own fields and not in a list's entries.`);
+    }
+    if (field.key.includes(PHI_FORM_BUTTON_COMMAND_SEPARATOR)) {
+      throw new Error(`${path}[${index}].key must not hold "${PHI_FORM_BUTTON_COMMAND_SEPARATOR}": a signal button's word ends its key there.`);
+    }
+    const answer = JSON.stringify([field.key, field.button.value ?? null]);
+    if (answers.has(answer)) {
+      throw new Error(`${path}[${index}] repeats the key and value of another button of this Form.`);
+    }
+    answers.add(answer);
+  });
+}
+
 function readField(value: unknown, path: string): PhiFormFieldDescriptor {
   if (!isPhiRecord(value)) {
     throw new Error(`${path} must be a field object.`);
   }
+  const fieldProviderKey = readProviderKey(value.fieldProviderKey, `${path}.fieldProviderKey`);
+  const button = readButton(value, fieldProviderKey, path);
   const options = Array.isArray(value.options)
     ? value.options.map((option, index) => readOption(option, `${path}.options[${index}]`))
     : undefined;
@@ -1064,7 +1244,7 @@ function readField(value: unknown, path: string): PhiFormFieldDescriptor {
   }
   const derive = readDerive(value.derive, `${path}.derive`);
   const keys = readFieldKeys(value.keys, `${path}.keys`);
-  const fields = value.fields == null ? undefined : readFields(value.fields, `${path}.fields`);
+  const fields = value.fields == null ? undefined : readFields(value.fields, `${path}.fields`, true);
   if (value.whenEmpty != null && value.whenEmpty !== "omit" && value.whenEmpty !== "keep") {
     throw new Error(`${path}.whenEmpty must be "omit" or "keep".`);
   }
@@ -1084,7 +1264,7 @@ function readField(value: unknown, path: string): PhiFormFieldDescriptor {
   return {
     key: readFieldKey(value.key, `${path}.key`),
     ...(keys ? { keys } : {}),
-    fieldProviderKey: readProviderKey(value.fieldProviderKey, `${path}.fieldProviderKey`),
+    fieldProviderKey,
     ...(value.heading == null ? {} : { heading: readTextDescriptor(value.heading, `${path}.heading`) }),
     label: value.label == null ? undefined : readTextDescriptor(value.label, `${path}.label`),
     controlLabel: value.controlLabel == null
@@ -1106,6 +1286,7 @@ function readField(value: unknown, path: string): PhiFormFieldDescriptor {
     optionsProvider,
     ...(emptyOption ? { emptyOption } : {}),
     ...(derive ? { derive } : {}),
+    ...(button ? { button } : {}),
     validation: Array.isArray(value.validation)
       ? value.validation.map((rule, index) => readValidationRule(rule, `${path}.validation[${index}]`))
       : undefined,
@@ -1162,7 +1343,7 @@ export function parsePhiFormDescriptor(value: unknown): PhiFormDescriptor {
   if ("presentation" in value) {
     throw new Error("Form descriptor presentation is forbidden; use the owning Layout or Overlay.");
   }
-  const fields = readFields(value.fields, "fields");
+  const fields = readFields(value.fields, "fields", false);
   const labelSetKey = value.labelSetKey == null
     ? undefined
     : readProviderKey(value.labelSetKey, "labelSetKey") as PhiFormLabelSetKey;

@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  PHI_FORM_BUTTON_FIELD_PROVIDER_KEY,
+  PHI_FORM_BUTTON_KINDS,
   PHI_FORM_DEFAULT_LAYOUT,
   PHI_FORM_GRID_LAST_LINE,
   PHI_FORM_RESPONSIVE_MODES,
@@ -12,7 +14,10 @@ import {
   PHI_FORM_STACKED_END_HALF,
   PHI_FORM_STACKED_FULL,
   isPhiFormAnswerPath,
+  isPhiFormButtonField,
   parsePhiFormDescriptor,
+  phiFormButtonAnswer,
+  phiFormButtonCommand,
   phiFormFlowHalfColumns,
   readPhiFormAnswerValue,
   resolvePhiFormErrorText,
@@ -420,4 +425,86 @@ test("a malformed placeholderWhen or sizing is refused", () => {
   ]) {
     assert.throws(() => parsePhiFormDescriptor(form({ sizing })), JSON.stringify(sizing));
   }
+});
+
+const button = (key, kind, value, extra = {}) => field(key, {
+  fieldProviderKey: PHI_FORM_BUTTON_FIELD_PROVIDER_KEY,
+  controlLabel: label(`${key}Label`, "Press"),
+  button: value === undefined ? { kind } : { kind, value },
+  ...extra,
+});
+
+test("a button field says what a press does and the value it carries, and buttons may share a key", () => {
+  assert.equal(PHI_FORM_BUTTON_FIELD_PROVIDER_KEY, "@phis/ui/modules/core/form-field/button");
+  assert.deepEqual(PHI_FORM_BUTTON_KINDS, ["signal", "submit"]);
+  const fields = parsePhiFormDescriptor(formOf(
+    field("title"),
+    button("intent", "submit", "save", { heading: label("finish", "Finish"), label: label("intent", "Then"), visibleWhen: { source: "form", valuePath: "title", operator: "truthy" } }),
+    button("intent", "submit", "publish", { disabledWhen: { source: "form", valuePath: "title", operator: "falsy" } }),
+    button("preview", "signal"),
+    button("plan", "signal", "pro", { placement: { control: { compact: { start: 13, end: 25 } } } }),
+  )).fields;
+  assert.deepEqual(fields.map((entry) => entry.button), [undefined, { kind: "submit", value: "save" }, { kind: "submit", value: "publish" }, { kind: "signal" }, { kind: "signal", value: "pro" }]);
+  assert.deepEqual(fields.map(isPhiFormButtonField), [false, true, true, true, true]);
+  assert.deepEqual(fields[1].heading, label("finish", "Finish"));
+  assert.ok(fields[1].visibleWhen && fields[2].disabledWhen && fields[4].placement);
+  // The word a signal button sends; the answer a pressed submit button adds.
+  assert.equal(phiFormButtonCommand(fields[3]), "preview");
+  assert.equal(phiFormButtonCommand(fields[4]), "plan=pro");
+  assert.deepEqual(phiFormButtonAnswer(fields[2]), { intent: "publish" });
+  assert.throws(() => phiFormButtonAnswer(fields[4]), /no submit button with a value/u);
+});
+
+test("a button holds no value somebody fills in, and refuses every part of one", () => {
+  const refused = {
+    keys: { other: "x" },
+    placeholder: label("p", "P"),
+    placeholderWhen: { when: { source: "form", valuePath: "a", operator: "truthy" }, text: label("p", "P") },
+    autoComplete: "off",
+    initialValue: "save",
+    defaultValue: null,
+    whenEmpty: "omit",
+    readOnly: false,
+    translatable: "label",
+    options: [{ value: "a", label: label("a", "A") }],
+    optionsProvider: { providerKey: "phis/options" },
+    emptyOption: { label: label("none", "None") },
+    derive: { from: "title", source: "value", transform: "slug" },
+    validation: [{ providerKey: "phis/required" }],
+    fields: [field("a")],
+  };
+  for (const [name, value] of Object.entries(refused)) {
+    assert.throws(
+      () => parsePhiFormDescriptor(formOf(field("title"), button("go", "submit", "go", { [name]: value }))),
+      new RegExp(`fields\\[1\\]\\.${name} is refused on a button`, "u"),
+      name,
+    );
+  }
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "submit", "go", { controlLabel: undefined }))), /controlLabel is required on a button/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "submit"))), /button\.value is required on a submit button/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "signal", " "))), /button\.value must be a non-empty text/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "signal", 3))), /button\.value must be a non-empty text/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "reset"))), /button\.kind must be "signal" or "submit"/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "signal", undefined, { button: { kind: "signal", primary: true } }))), /button\.primary is not part of a button/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "signal", undefined, { button: undefined }))), /button must say what the button does/u);
+  // `button` belongs to the button type alone.
+  assert.throws(() => parsePhiFormDescriptor(formOf(field("go", { button: { kind: "signal" } }))), /button belongs to a field of @phis\/ui\/modules\/core\/form-field\/button/u);
+});
+
+test("a button's key is no other field's, its word has one separator, and key and value are one answer", () => {
+  assert.throws(() => parsePhiFormDescriptor(formOf(field("intent"), button("intent", "submit", "save"))), /duplicate key "intent"/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("intent", "submit", "save"), field("intent.kind"))), /overlaps "intent"/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("intent", "submit", "save"), button("intent", "submit", "save"))), /fields\[1\] repeats the key and value of another button/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("go", "signal"), button("go", "signal"))), /repeats the key and value/u);
+  assert.throws(() => parsePhiFormDescriptor(formOf(button("a=b", "signal"))), /key must not hold "="/u);
+  // A value may hold the separator: the word's key ends at the first one.
+  assert.equal(phiFormButtonCommand(parsePhiFormDescriptor(formOf(button("q", "signal", "a=b"))).fields[0]), "q=a=b");
+  assert.throws(
+    () => parsePhiFormDescriptor(formOf(field("links", { fieldProviderKey: "phis/field-list", fields: [field("label"), button("remove", "signal")] }))),
+    /fields\[0\]\.fields\[1\] is a button, which stands among a Form's own fields/u,
+  );
+  assert.throws(
+    () => parsePhiFormDescriptor(formOf(button("go", "signal"), field("slug", { derive: { from: "go", source: "value", transform: "slug" } }))),
+    /derive\.from names "go", a button/u,
+  );
 });

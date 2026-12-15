@@ -107,6 +107,20 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   raises `addon-events-stalled`; the operator may override it per Site in Core's configuration.
   `readPhisAddonEventDelivery` reads it strictly; `validatePhisAddonManifestAccess` runs it and refuses it
   without `eventHandlers`.
+- **Button fields in a Form** (`/forms`, additive; owner 2026-12-15): Core's button field
+  (`PHI_FORM_BUTTON_FIELD_PROVIDER_KEY`, `@phis/ui/modules/core/form-field/button`) stands among the fields
+  and carries `button: PhiFormButtonDescriptor` (`{ kind, value? }`, kinds
+  `PHI_FORM_BUTTON_KINDS`: `signal` | `submit`), after HTML's `<button name value>`. A `signal` button sends
+  the Form's `command` output with its word (`phiFormButtonCommand`: `key`, or `key=value`,
+  `PHI_FORM_BUTTON_COMMAND_SEPARATOR`) and does nothing to the Form; a `submit` button submits it, and only
+  the pressed one adds `{ [key]: value }` to the submitted values (`phiFormButtonAnswer`), so a handler reads
+  it as a field of the body. `parsePhiFormDescriptor` requires `button` on that field type and refuses it on
+  any other, requires `controlLabel` (the words) and a non-empty `value` on a `submit` button, refuses every
+  part of a value beside it (`initialValue`, `defaultValue`, `validation`, `derive`, options, `keys`,
+  `fields`, `placeholder`, `whenEmpty`, `readOnly`, `translatable`, ...), a button in a list's entries, a
+  `=` in a button's key, two buttons with the same key and value, and a key shared with any field that is no
+  button; buttons may share a key among themselves. `isPhiFormButtonField` and `PhiFormButtonFieldDescriptor`
+  name such a field.
 - Doc only (`/users`): what becomes of a removed person's addresses (`PhisSiteAddressFlags.Removed`,
   `PhisSiteAddress`): deleted at once unless a billing document within its retention or a share names
   them, otherwise `Removed` until nothing does; a guest's address is deleted after 30 days on the same
