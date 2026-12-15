@@ -80,20 +80,24 @@ export const PHIS_NOTICE_KEYS_PER_TOPIC_MAX = 20;
 /** The longest value of one parameter, in characters. */
 export const PHIS_NOTICE_PARAM_MAX_LENGTH = 500;
 
+/** The audience of the Site's Admins only (`PhisAddonNoticeAudience`). */
+export const PHIS_NOTICE_AUDIENCE_ADMINS = "admins" as const;
+
 /**
  * Who on this Add-on's own ladder a topic is for. The ladder is implied: always the declaring Add-on's.
  *
  * - `level`: everybody holding at least this level; it must be a level the manifest's `levels` offers.
  * - `duty`: everybody holding this duty (its bit); it must be one of the manifest's `duties`. A Manager
  *   holds every duty of their ladder, so a duty audience includes the Managers.
- * - `admins`: the Site's Admins only -- the one audience of an Add-on without a ladder.
+ * - `"admins"`: the Site's Admins only -- the one audience of an Add-on without a ladder. A fixed value
+ *   rather than an object with a yes/no field: there is nothing about it to say but that it is this one.
  *
  * Whoever the audience names, Core addresses the Site's Admins instead where nobody holds it.
  */
 export type PhisAddonNoticeAudience =
-  | { level: PhisGroupLevel; duty?: never; admins?: never }
-  | { duty: PhisDutyBit; level?: never; admins?: never }
-  | { admins: true; level?: never; duty?: never };
+  | typeof PHIS_NOTICE_AUDIENCE_ADMINS
+  | { level: PhisGroupLevel; duty?: never }
+  | { duty: PhisDutyBit; level?: never };
 
 /** One value a topic's lines take, by name. */
 export type PhisAddonNoticeParameter = {
@@ -136,7 +140,7 @@ function isText(value: unknown, max: number): value is string {
 }
 
 const NOTICE_KEYS: readonly string[] = ["name", "severity", "audience", "description", "subject", "lines", "resolved", "parameters"];
-const AUDIENCE_KEYS: readonly string[] = ["level", "duty", "admins"];
+const AUDIENCE_KEYS: readonly string[] = ["level", "duty"];
 const PARAMETER_KEYS: readonly string[] = ["name", "type"];
 const LINE_KEYS: readonly string[] = ["text", "parameters"];
 
@@ -185,8 +189,9 @@ function readLines(value: unknown, declared: ReadonlySet<string>, where: string,
 }
 
 function readAudience(value: unknown, ladder: PhisKnownLadder | null, where: string, issues: string[]) {
+  if (value === PHIS_NOTICE_AUDIENCE_ADMINS) return;
   if (!isRecord(value)) {
-    issues.push(`${where}: must be { level }, { duty } or { admins: true }`);
+    issues.push(`${where}: must be "${PHIS_NOTICE_AUDIENCE_ADMINS}", { level } or { duty }`);
     return;
   }
   const named = Object.keys(value);
@@ -196,15 +201,11 @@ function readAudience(value: unknown, ladder: PhisKnownLadder | null, where: str
     return;
   }
   if (named.length !== 1) {
-    issues.push(`${where}: names exactly one of level, duty and admins`);
-    return;
-  }
-  if (value.admins !== undefined) {
-    if (value.admins !== true) issues.push(`${where}.admins: must be true`);
+    issues.push(`${where}: names exactly one of level and duty`);
     return;
   }
   if (ladder === null) {
-    issues.push(`${where}: a level or duty audience needs the Add-on's own ladder; declare levels, or address { admins: true }`);
+    issues.push(`${where}: a level or duty audience needs the Add-on's own ladder; declare levels, or address "${PHIS_NOTICE_AUDIENCE_ADMINS}"`);
     return;
   }
   if (value.level !== undefined) {
@@ -232,7 +233,7 @@ function readAudience(value: unknown, ladder: PhisKnownLadder | null, where: str
  *
  * `ladder` is the Add-on's own ladder as its manifest declares it (`phisAddonKnownLadders(manifest)` under
  * its `addonId`), null where it declares none. A `level` audience must be a level it offers, a `duty`
- * audience one of its duties; without a ladder only `{ admins: true }` is addressable. Absent is no topics
+ * audience one of its duties; without a ladder only `"admins"` is addressable. Absent is no topics
  * and no issue. That the manifest requires `notices:v1` and states `sourceLocale` is judged where the whole
  * manifest is (`validatePhisAddonManifestAccess`). `notices` is empty whenever there is an issue.
  */

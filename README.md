@@ -58,7 +58,7 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   `PhisNoticesCapabilityV1` (`raise`, `resolve`, `listOpen`) as `notices:v1` (`PHIS_CORE_CAPABILITIES.notices`,
   `PhisAddonCapabilities.notices`). The manifest declares its topics in `notices` (`PhisAddonNoticeDescriptor`:
   name, severity, audience, subject, lines, resolved, parameters `text` | `path`); the audience is on the
-  Add-on's own ladder only -- `{ level }` it offers, `{ duty }` it declares, or `{ admins: true }` -- and the
+  Add-on's own ladder only -- `{ level }` it offers, `{ duty }` it declares, or `"admins"` (`PHIS_NOTICE_AUDIENCE_ADMINS`) -- and the
   call names nobody. `readPhisAddonNotices(value, ladder)` reads them strictly: at most
   `PHIS_ADDON_NOTICES_MAX` (32) topics, every parameter a line names declared, `%n` matching, 1 to 20 lines
   each in `lines` and `resolved`. `validatePhisAddonManifestAccess` runs it against the manifest's own ladder

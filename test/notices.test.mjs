@@ -95,15 +95,16 @@ test("name, severity, description and unknown properties are read strictly", () 
 test("an audience is a level the ladder offers, a duty it declares, or the Admins", () => {
   assert.deepEqual(read([topic({ audience: { level: "editor" } })]).issues, []);
   assert.deepEqual(read([topic({ audience: { level: "member" } })]).issues, []);
-  assert.deepEqual(read([topic({ audience: { admins: true } })]).issues, []);
+  assert.deepEqual(read([topic({ audience: "admins" })]).issues, []);
   assert.match(issuesOf([topic({ audience: { level: "author" } })]), /does not offer author/u);
   assert.match(issuesOf([topic({ audience: { level: "owner" } })]), /level: must be one of member, author, editor, manager/u);
   assert.match(issuesOf([topic({ audience: { duty: 1 } })]), /duty: 1 is not a duty bit/u);
   assert.match(issuesOf([topic({ audience: { duty: "0" } })]), /not a duty bit/u);
-  assert.match(issuesOf([topic({ audience: { admins: false } })]), /admins: must be true/u);
-  assert.match(issuesOf([topic({ audience: { level: "manager", duty: 0 } })]), /exactly one of level, duty and admins/u);
+  assert.match(issuesOf([topic({ audience: { admins: true } })]), /unknown property "admins"/u);
+  assert.match(issuesOf([topic({ audience: "admin" })]), /must be "admins", \{ level \} or \{ duty \}/u);
+  assert.match(issuesOf([topic({ audience: { level: "manager", duty: 0 } })]), /exactly one of level and duty/u);
   assert.match(issuesOf([topic({ audience: {} })]), /exactly one/u);
-  assert.match(issuesOf([topic({ audience: "manager" })]), /must be \{ level \}, \{ duty \} or \{ admins: true \}/u);
+  assert.match(issuesOf([topic({ audience: "manager" })]), /must be "admins", \{ level \} or \{ duty \}/u);
 });
 
 test("an audience never names a user, a group or another ladder", () => {
@@ -113,7 +114,7 @@ test("an audience never names a user, a group or another ladder", () => {
 });
 
 test("without a ladder of its own an Add-on addresses only the Admins", () => {
-  assert.deepEqual(read([topic({ audience: { admins: true } })], null).issues, []);
+  assert.deepEqual(read([topic({ audience: "admins" })], null).issues, []);
   assert.match(issuesOf([topic({ audience: { level: "member" } })], null), /needs the Add-on's own ladder/u);
   assert.match(issuesOf([topic({ audience: { duty: 0 } })], null), /needs the Add-on's own ladder/u);
 });
@@ -182,7 +183,7 @@ test("a manifest's notices resolve against its own ladder", () => {
 test("declaring notices requires notices:v1 and a source language", () => {
   assert.match(validatePhisAddonManifestAccess(manifest({ requiredCoreCapabilities: [] })).join("\n"), /notices: requires @phis\/server\/notices:v1/u);
   const withoutLocale = manifest({ levels: undefined, levelDescriptions: undefined, duties: undefined, sourceLocale: undefined,
-    notices: [topic({ audience: { admins: true } })] });
+    notices: [topic({ audience: "admins" })] });
   assert.match(validatePhisAddonManifestAccess(withoutLocale).join("\n"), /sourceLocale: required where the manifest declares notices/u);
   assert.deepEqual(validatePhisAddonManifestAccess(manifest({ notices: [], requiredCoreCapabilities: [] })), []);
 });
