@@ -127,6 +127,11 @@ export type PhisAddonHookVerificationDescriptor = {
   /** What the header value is prefixed with, where it is -- GitHub sends `sha256=`. */
   prefix?: string;
   secret: string;
+  /**
+   * The header carrying the provider's id of a delivery. The id must be unique across the provider, not only
+   * per Site or per hook: Core keys a claim by (Add-on, delivery id), so one id reused for two Sites or two
+   * hooks makes the second a duplicate -- or, with `deliveryRetry`, a refused mismatch -- and never handled.
+   */
   deliveryIdHeader?: string;
   /**
    * What becomes of a delivery whose handler did not complete it (`PHIS_ADDON_HOOK_DELIVERY_RETRIES`). Only
@@ -150,10 +155,14 @@ export type PhisAddonHookVerificationDescriptor = {
    * - A handler that answered 2xx completes the claim; a later delivery of the id is acknowledged as a
    *   duplicate. A permanent refusal (4xx other than 408 and 429) completes it as well: asking again
    *   would be refused again.
-   * - A handler that threw, ran past its `timeoutMs`, or answered a retryable status (408, 429, 5xx)
-   *   fails the attempt: the claim is released for the next delivery of the id.
-   * - While an attempt holds an unexpired lease, a delivery of the same id is refused with a retryable
-   *   status (`409`), not acknowledged: it is not done yet.
+   * - A handler that threw, or answered a retryable status (408, 429, 5xx), fails the attempt: the claim
+   *   is released for the next delivery of the id.
+   * - A handler that runs past its `timeoutMs` gets its answer (504) to the provider, but its attempt stays
+   *   running: it is settled by its own token when the handler really ends -- completed or released as
+   *   above -- never by the timeout, so a redelivery cannot run beside a handler still writing.
+   * - While an attempt is running, a delivery of the same id is refused with a retryable status (`409`,
+   *   with `Retry-After`), not acknowledged: it is not done yet. The lease only guards against a process
+   *   that died: Core renews it while the handler runs, and an attempt whose lease ran out may be taken over.
    *
    * Core never redelivers by itself; it only stops refusing a redelivery. A handler that opts in must be
    * safe to run again after a partial run -- idempotent on what it writes.

@@ -99,7 +99,8 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
 - **Hook redelivery** (`PhisAddonHookVerificationDescriptor.deliveryRetry?`, `PHIS_ADDON_HOOK_DELIVERY_RETRIES`:
   `"onFailure"`): a verified hook with `deliveryIdHeader` may opt in to having a delivery its handler did not
   complete accepted again -- claim bound to Site, hook and body digest, a lease and completion token per
-  attempt, 2xx and permanent refusals complete, throws, timeouts and 408/429/5xx release, a running attempt
+  attempt, 2xx and permanent refusals complete, throws and 408/429/5xx release, a timeout settles nothing (the
+  handler settles its attempt when it ends; the lease only guards against a dead process), a running attempt
   answers 409. Absent: unchanged. `validatePhisAddonManifestAccess` refuses any other value and one without
   `deliveryIdHeader`.
 - **`eventDelivery?`** in the manifest (`PhisAddonEventDeliveryDescriptor`: `stallAfterMinutes`, a whole number
