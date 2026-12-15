@@ -132,12 +132,14 @@ export type PhisAddonHookVerificationDescriptor = {
    * What becomes of a delivery whose handler did not complete it (`PHIS_ADDON_HOOK_DELIVERY_RETRIES`). Only
    * beside `deliveryIdHeader`, by which a delivery is known again.
    *
-   * Absent: Core claims the delivery id once the signature holds, before the handler runs, and every later
-   * delivery of that id is acknowledged as a duplicate -- also when the first handler failed. That is safe
-   * for a handler that must never run twice, and loses the delivery whenever it fails.
+   * Absent: a simple claim. Core claims the delivery id once the signature holds, before the handler runs.
+   * A 2xx answer keeps the claim, and every later delivery of that id is acknowledged as a duplicate. A
+   * handler that fails -- a throw, a timeout, a non-2xx or invalid answer -- gives the claim back, so the
+   * same signed delivery may be handled again. This is the behaviour of a hook that never opted in.
    *
-   * `onFailure`: a delivery the handler did not complete may be delivered again (by the provider, or by a
-   * person asking it to redeliver) and is then handled again:
+   * `onFailure`: in addition to that, a lease, a completion token and a binding to Site, hook and body.
+   * A delivery the handler did not complete may be delivered again (by the provider, or by a person asking
+   * it to redeliver) and is then handled again:
    *
    * - The signature is checked before every claim, as without it.
    * - The claim stays keyed by (Add-on, delivery id), and is bound at the first claim to the Site, the hook
