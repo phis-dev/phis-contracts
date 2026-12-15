@@ -103,7 +103,7 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   answers 409. Absent: unchanged. `validatePhisAddonManifestAccess` refuses any other value and one without
   `deliveryIdHeader`.
 - **`eventDelivery?`** in the manifest (`PhisAddonEventDeliveryDescriptor`: `stallAfterMinutes`, a whole number
-  `PHIS_ADDON_EVENTS_STALL_MINUTES_MIN` 5 to `PHIS_ADDON_EVENTS_STALL_MINUTES_MAX` 1440; absent
+  `PHIS_ADDON_EVENTS_STALL_MINUTES_MIN` 10 to `PHIS_ADDON_EVENTS_STALL_MINUTES_MAX` 1440; absent
   `PHIS_ADDON_EVENTS_STALL_MINUTES_DEFAULT` 30): how long this Add-on's oldest owed event may wait before Core
   raises `addon-events-stalled`; the operator may override it per Site in Core's configuration.
   `readPhisAddonEventDelivery` reads it strictly; `validatePhisAddonManifestAccess` runs it and refuses it

@@ -788,8 +788,11 @@ export type PhisAddonEventHandlerDescriptor = {
   handler: string;
 };
 
-/** The shortest wait after which an Add-on may have its events judged stalled, in minutes. */
-export const PHIS_ADDON_EVENTS_STALL_MINUTES_MIN = 5;
+/**
+ * The shortest wait after which an Add-on may have its events judged stalled, in minutes: two runs of Core's
+ * delivery job, which retries every five minutes (owner 2026-12-15).
+ */
+export const PHIS_ADDON_EVENTS_STALL_MINUTES_MIN = 10;
 /** The longest, in minutes: a day. */
 export const PHIS_ADDON_EVENTS_STALL_MINUTES_MAX = 1440;
 /** Core's wait where the manifest states none, in minutes. */
