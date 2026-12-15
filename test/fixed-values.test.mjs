@@ -19,3 +19,17 @@ test("an Add-on reaches them through /addon", () => {
   assert.equal(addonIndex.PHIS_NOTICE_AUDIENCE_ADMINS, PHIS_NOTICE_AUDIENCE_ADMINS);
   assert.equal(addonIndex.PHIS_THREAD_LOCKED_ERROR_CODE, PHIS_THREAD_LOCKED_ERROR_CODE);
 });
+
+test("a hook opts in to redelivery with a known value, and only where a delivery has an id", async () => {
+  const { validatePhisAddonManifestAccess } = await import("../dist/levels.js");
+  const verification = (over = {}) => ({ scheme: "hmac-sha256", header: "x-hub-signature-256", prefix: "sha256=", secret: "webhook-secret",
+    deliveryIdHeader: "x-github-delivery", deliveryRetry: "onFailure", ...over });
+  const manifest = (over) => ({ addonId: "@phis/example", name: "Example", requiredCoreCapabilities: [], apiRoutes: [],
+    hooks: [{ id: "github", method: "POST", path: "/github", handler: "onGithub", bodyLimitBytes: 1024, rateLimitClass: "webhook",
+      timeoutMs: 10000, siteScoped: true, verification: verification(over) }] });
+  assert.deepEqual(validatePhisAddonManifestAccess(manifest({})), []);
+  assert.deepEqual(validatePhisAddonManifestAccess(manifest({ deliveryRetry: undefined })), []);
+  assert.match(validatePhisAddonManifestAccess(manifest({ deliveryRetry: "always" })).join("\n"), /deliveryRetry: must be one of onFailure/u);
+  assert.match(validatePhisAddonManifestAccess(manifest({ deliveryRetry: true })).join("\n"), /must be one of onFailure/u);
+  assert.match(validatePhisAddonManifestAccess(manifest({ deliveryIdHeader: undefined })).join("\n"), /needs deliveryIdHeader/u);
+});

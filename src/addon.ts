@@ -786,6 +786,64 @@ export type PhisAddonEventHandlerDescriptor = {
   handler: string;
 };
 
+/** The shortest wait after which an Add-on may have its events judged stalled, in minutes. */
+export const PHIS_ADDON_EVENTS_STALL_MINUTES_MIN = 5;
+/** The longest, in minutes: a day. */
+export const PHIS_ADDON_EVENTS_STALL_MINUTES_MAX = 1440;
+/** Core's wait where the manifest states none, in minutes. */
+export const PHIS_ADDON_EVENTS_STALL_MINUTES_DEFAULT = 30;
+
+/**
+ * How Core judges the delivery of the events an Add-on handles (`PhisAddonManifestV1.eventDelivery`).
+ *
+ * A field of its own beside `eventHandlers` rather than a property of each handler: events reach an Add-on
+ * in one ordered stream per Site, so a handler that fails holds up every event after it, and "stalled" is
+ * said of the stream, not of one handler. Not under `emits` or `events:v1` either, which are what the
+ * Add-on sends.
+ *
+ * `stallAfterMinutes`: how long the oldest event this Add-on is owed on a Site may wait before Core raises
+ * its notice `addon-events-stalled` to the Site's Admins -- a whole number of minutes,
+ * `PHIS_ADDON_EVENTS_STALL_MINUTES_MIN` to `PHIS_ADDON_EVENTS_STALL_MINUTES_MAX`; absent,
+ * `PHIS_ADDON_EVENTS_STALL_MINUTES_DEFAULT`. For an Add-on whose handlers wait on a slow outside system by
+ * design, or one whose delay a person should hear of sooner. It is the Add-on's suggestion: the Site's
+ * operator may set another value per Site in Core's configuration, longer or shorter, and that one counts.
+ */
+export type PhisAddonEventDeliveryDescriptor = {
+  stallAfterMinutes?: number;
+};
+
+/**
+ * Reads a manifest's `eventDelivery` strictly: not an object, an unknown property, a `stallAfterMinutes`
+ * that is not a whole number from `PHIS_ADDON_EVENTS_STALL_MINUTES_MIN` to
+ * `PHIS_ADDON_EVENTS_STALL_MINUTES_MAX`, or a descriptor that declares nothing. Absent is no declaration and
+ * no issue. That the manifest also declares `eventHandlers` is judged where the whole manifest is
+ * (`validatePhisAddonManifestAccess`). `eventDelivery` is undefined whenever there is an issue.
+ */
+export function readPhisAddonEventDelivery(
+  value: unknown,
+  where = "eventDelivery",
+): { eventDelivery: PhisAddonEventDeliveryDescriptor | undefined; issues: string[] } {
+  if (value === undefined) return { eventDelivery: undefined, issues: [] };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { eventDelivery: undefined, issues: [`${where}: must be an object with stallAfterMinutes`] };
+  }
+  const record = value as Record<string, unknown>;
+  const issues: string[] = [];
+  for (const name of Object.keys(record)) {
+    if (name !== "stallAfterMinutes") issues.push(`${where}: unknown property "${name}"`);
+  }
+  const minutes = record.stallAfterMinutes;
+  if (minutes === undefined) {
+    issues.push(`${where}: declares nothing; state stallAfterMinutes, or leave eventDelivery out`);
+  } else if (typeof minutes !== "number" || !Number.isInteger(minutes)
+    || minutes < PHIS_ADDON_EVENTS_STALL_MINUTES_MIN || minutes > PHIS_ADDON_EVENTS_STALL_MINUTES_MAX) {
+    issues.push(`${where}.stallAfterMinutes: must be a whole number of minutes, ${PHIS_ADDON_EVENTS_STALL_MINUTES_MIN} to ${PHIS_ADDON_EVENTS_STALL_MINUTES_MAX}`);
+  }
+  return issues.length > 0
+    ? { eventDelivery: undefined, issues }
+    : { eventDelivery: record as PhisAddonEventDeliveryDescriptor, issues };
+}
+
 /**
  * One sentence of an occasion, with the parameters it takes in order.
  *
@@ -858,6 +916,11 @@ export type PhisAddonManifestV1 = {
    * Add-on that declares them and links nothing is told nothing.
    */
   eventHandlers?: PhisAddonEventHandlerDescriptor[];
+  /**
+   * How Core judges the delivery of the events this Add-on handles (`PhisAddonEventDeliveryDescriptor`).
+   * Absent: Core's defaults. Only beside `eventHandlers`.
+   */
+  eventDelivery?: PhisAddonEventDeliveryDescriptor;
   /**
    * The events this Add-on emits. Absent means none, and an emit of anything is refused.
    *

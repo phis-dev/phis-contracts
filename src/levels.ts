@@ -37,9 +37,11 @@ import {
 } from "./access.js";
 import {
   PHIS_ADDON_GROUP_MEMBER_WRITERS,
+  PHIS_ADDON_HOOK_DELIVERY_RETRIES,
   PHIS_ADDON_SECRET_INSTANCE_NAME_PREFIX,
   PhisAddonSecretKindFlag,
   readPhisAddonCdnDescriptor,
+  readPhisAddonEventDelivery,
   readPhisAddonName,
   readPhisAddonSecretKinds,
   readPhisAddonSecretUses,
@@ -524,7 +526,9 @@ function describe(list: string, index: number, entry: unknown) {
  * `groupWriter.members`;
  * the `kind` and `nest` of every declared group; the topics of `notices` (`readPhisAddonNotices`), whose
  * audience is a level or duty of the Add-on's own ladder or its Admins, with `notices:v1` and `sourceLocale`
- * required beside them. Conditions resolve against the Add-on's own ladder alone, and a level they ask for
+ * required beside them; `cdn` (`readPhisAddonCdnDescriptor`); `eventDelivery` (`readPhisAddonEventDelivery`),
+ * only beside `eventHandlers`; a hook's `verification.deliveryRetry`, one of `PHIS_ADDON_HOOK_DELIVERY_RETRIES`
+ * and only beside `deliveryIdHeader`. Conditions resolve against the Add-on's own ladder alone, and a level they ask for
  * must be one it offers.
  *
  * The vocabulary before ladders is refused by name rather than ignored -- `roles`, `requiresRole`,
@@ -586,6 +590,23 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
   }
   if (cdn?.deliver !== undefined && !requiredCapabilities.includes(PHIS_CORE_CAPABILITIES.cdnDeliver)) {
     issues.push(`cdn.deliver: requires ${PHIS_CORE_CAPABILITIES.cdnDeliver} in requiredCoreCapabilities`);
+  }
+
+  const hooks = Array.isArray(manifest.hooks) ? manifest.hooks : [];
+  hooks.forEach((hook: unknown, index: number) => {
+    if (!isPlainRecord(hook) || !isPlainRecord(hook.verification) || hook.verification.deliveryRetry === undefined) return;
+    const where = `${describe("hooks", index, hook)}.verification.deliveryRetry`;
+    if (!(PHIS_ADDON_HOOK_DELIVERY_RETRIES as readonly unknown[]).includes(hook.verification.deliveryRetry)) {
+      issues.push(`${where}: must be one of ${PHIS_ADDON_HOOK_DELIVERY_RETRIES.join(", ")}`);
+    }
+    if (hook.verification.deliveryIdHeader === undefined) {
+      issues.push(`${where}: needs deliveryIdHeader, by which a delivery is known again`);
+    }
+  });
+
+  issues.push(...readPhisAddonEventDelivery(manifest.eventDelivery).issues);
+  if (manifest.eventDelivery !== undefined && !(Array.isArray(manifest.eventHandlers) && manifest.eventHandlers.length > 0)) {
+    issues.push("eventDelivery: judges the delivery of events this Add-on handles; declare eventHandlers or leave it out");
   }
 
   const ladders: PhisKnownLadders = levels === 0

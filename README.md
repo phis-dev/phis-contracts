@@ -99,7 +99,14 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   `"onFailure"`): a verified hook with `deliveryIdHeader` may opt in to having a delivery its handler did not
   complete accepted again -- claim bound to Site, hook and body digest, a lease and completion token per
   attempt, 2xx and permanent refusals complete, throws, timeouts and 408/429/5xx release, a running attempt
-  answers 409. Absent: unchanged.
+  answers 409. Absent: unchanged. `validatePhisAddonManifestAccess` refuses any other value and one without
+  `deliveryIdHeader`.
+- **`eventDelivery?`** in the manifest (`PhisAddonEventDeliveryDescriptor`: `stallAfterMinutes`, a whole number
+  `PHIS_ADDON_EVENTS_STALL_MINUTES_MIN` 5 to `PHIS_ADDON_EVENTS_STALL_MINUTES_MAX` 1440; absent
+  `PHIS_ADDON_EVENTS_STALL_MINUTES_DEFAULT` 30): how long this Add-on's oldest owed event may wait before Core
+  raises `addon-events-stalled`; the operator may override it per Site in Core's configuration.
+  `readPhisAddonEventDelivery` reads it strictly; `validatePhisAddonManifestAccess` runs it and refuses it
+  without `eventHandlers`.
 - Doc only (`/users`): what becomes of a removed person's addresses (`PhisSiteAddressFlags.Removed`,
   `PhisSiteAddress`): deleted at once unless a billing document within its retention or a share names
   them, otherwise `Removed` until nothing does; a guest's address is deleted after 30 days on the same
