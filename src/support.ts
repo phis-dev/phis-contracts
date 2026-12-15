@@ -430,12 +430,13 @@ export type PhisSupportCapabilityV1 = {
    *
    * For an integration that tracks releases: the merge resolved the ticket, and the requester cannot have
    * the fix until a release carries it. False where the ticket is not resolved -- there is no window to
-   * hold. Reopening or resolving again lets go of it.
+   * hold -- or where this resolution was delivered already: its window runs, and nothing would let go of the
+   * hold again. Reopening or resolving again lets go of it.
    */
   awaitDelivery(ticketId: number): Promise<boolean>;
   /**
    * Says the fix is out: the requester window of a resolved ticket starts now. False where the ticket is
-   * not resolved or was already delivered.
+   * not resolved or this resolution was already delivered -- by this call or by `announceDelivery`.
    */
   markDelivered(ticketId: number): Promise<boolean>;
   /**
@@ -448,7 +449,10 @@ export type PhisSupportCapabilityV1 = {
    * message is a reply of this Add-on to the ticket's thread, on the terms of `threads:v1` `reply` and
    * readable by the requester; `externalRef` is this Add-on's reference for it, unique within the Add-on,
    * and the same reference again answers `alreadyDelivered` rather than writing a second message -- which
-   * is what a release event delivered twice needs.
+   * is what a release event delivered twice needs. A resolution is delivered once, whichever way: after
+   * `markDelivered` or an earlier announcement, it answers `alreadyDelivered`, and `awaitDelivery` does not
+   * hold it again. A reference that already names a message of this Add-on outside this ticket's
+   * conversation is refused: it is unique within the Add-on, not within the ticket.
    *
    * The same reach as every other call here: a ticket out of reach is refused. A thread that cannot take
    * the message -- locked, archived -- refuses the call as `reply` would, and the window does not start: a
