@@ -40,6 +40,7 @@ and change at different moments.
 @phis/contracts/users                a person of the Site for Add-ons: fields by role, the Site's address book, the user events
 @phis/contracts/identity-provider    a login provider an Add-on supplies (service kind, no Core delivery yet)
 @phis/contracts/threads              the thread vocabulary
+@phis/contracts/notices              notices: Threads from Core and Add-ons to the Site's staff, the manifest topics and notices:v1
 @phis/contracts/conditions           the runtime condition descriptors and the sources they read, the Page's record among them
 @phis/contracts/controls             the Control descriptors
 @phis/contracts/forms                the Form descriptors and their parsers
@@ -49,6 +50,30 @@ and change at different moments.
 
 ## Unreleased
 
+Breaking, hence 0.15: a closed enum grows, and a setting without a default no longer blocks `ready`.
+
+- **Notices** (`/notices`, re-exported from `/addon`): telling a Site's own staff that something needs a
+  person, one Thread per sender, topic and key. `PhisNoticeSeverity` (Info 0, Warning 1, Error 2; a manifest
+  names them `PHIS_NOTICE_SEVERITIES`), `PhisNoticeFlag.Resolved`, `PhisNoticeState`, and the capability
+  `PhisNoticesCapabilityV1` (`raise`, `resolve`, `listOpen`) as `notices:v1` (`PHIS_CORE_CAPABILITIES.notices`,
+  `PhisAddonCapabilities.notices`). The manifest declares its topics in `notices` (`PhisAddonNoticeDescriptor`:
+  name, severity, audience, subject, lines, resolved, parameters `text` | `path`); the audience is on the
+  Add-on's own ladder only -- `{ level }` it offers, `{ duty }` it declares, or `{ admins: true }` -- and the
+  call names nobody. `readPhisAddonNotices(value, ladder)` reads them strictly: at most
+  `PHIS_ADDON_NOTICES_MAX` (32) topics, every parameter a line names declared, `%n` matching, 1 to 20 lines
+  each in `lines` and `resolved`. `validatePhisAddonManifestAccess` runs it against the manifest's own ladder
+  and requires `notices:v1` and `sourceLocale` beside a non-empty `notices`. Limits Core enforces at `raise`:
+  `PHIS_NOTICES_OPEN_MAX`, `PHIS_NOTICE_KEYS_PER_TOPIC_MAX`, `PHIS_NOTICE_PARAM_MAX_LENGTH`; key pattern
+  `PHIS_NOTICE_KEY_PATTERN`.
+- **`PhisThreadKind.Notice` = 5** (breaking: a closed enum; an exhaustive switch over `PhisThreadKind` needs the
+  case). Always offered, no participants, no `PhisSiteThreadKindFlag` and not declarable; `threads:v1` never
+  reaches one. `PhisThreadSummary.notice?` (`PhisThreadNotice`: providerId, topic, key, severity, flags,
+  occurrences, firstRaisedAt, lastRaisedAt, resolvedAt) is present exactly for that kind.
+- **`PhisAddonSettingDescriptor.required?`** (breaking in meaning): only a setting stating `required: true`
+  keeps the Add-on from being ready on a Site while it has neither a stored value nor a `default`. A setting
+  without a default used to block `ready`; it is now optional unless it says `required`.
+  `PhisAddonSettingView.required` is the descriptor's `required`. An Add-on whose settings must be answered
+  states `required: true` on them.
 - `user.removed` (`PHIS_ADDON_EVENTS.userRemoved`, `PhisUserRemovedEventFacts` in `/users`, member of
   `PhisCoreEventId` and `PhisAddonEventFacts`, not a thread event): a person is gone from the Site, `scope`
   `account` or `site`. Delivered per Site to enabled Add-ons that declare a handler and require `users:v1`
@@ -249,6 +274,13 @@ What it covers:
   `requestContext` (`PHIS_CLIENT_FIELDS`); `null` where no client address was verified. An Add-on never reads
   forwarding or client headers, which Core removes from `headers`. Core stores none of it. A handler answers any `Response` -- XML for an
   update feed, a stream, a redirect -- with its own caching headers; Core only adds `x-request-id`.
+- **Settings** -- `PhisAddonManifestV1.settings` declares what an operator may configure
+  (`PhisAddonSettingDescriptor`: `name`, `type`, `description`, `default`, `required`). A setting is optional
+  unless it states `required: true`; only then does a missing value (nothing stored, no `default`) keep the
+  Add-on from being ready on the Site.
+- **Notices** -- `PhisAddonManifestV1.notices` declares the topics an Add-on may tell its own staff about
+  through `notices:v1` (`/notices`), each with its words and its audience on the Add-on's own ladder;
+  `readPhisAddonNotices` checks them, `validatePhisAddonManifestAccess` includes it.
 - **Secrets** -- `PhisAddonManifestV1.secrets` declares every secret the Add-on reads
   (`PhisAddonSecretDescriptor`: `name`, `scope` `site` or `addon`, `description`, `flags` with
   `PhisAddonSecretFlag.Required`); `secrets.read` refuses a name and scope not declared, and a hook's

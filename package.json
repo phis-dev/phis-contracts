@@ -156,6 +156,11 @@
       "import": "./dist/threads.js",
       "default": "./dist/threads.js"
     },
+    "./notices": {
+      "types": "./dist/notices.d.ts",
+      "import": "./dist/notices.js",
+      "default": "./dist/notices.js"
+    },
     "./user-state": {
       "types": "./dist/user-state.d.ts",
       "import": "./dist/user-state.js",

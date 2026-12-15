@@ -32,6 +32,7 @@ import type {
   PhisPaymentsCapabilityV1,
 } from "./payments.js";
 import type { PhisDataCapabilityV1 } from "./queries.js";
+import type { PhisNoticesCapabilityV1 } from "./notices.js";
 import type { PhiLadderKey } from "./access.js";
 import type { PhiSiteGroupKind } from "./site-groups.js";
 import type { PhisResourceLinksCapabilityV1 } from "./resource-links.js";
@@ -153,6 +154,8 @@ export type PhisAddonCapabilities = {
   notifications?: PhisNotificationsCapabilityV1;
   /** Announcing an event this Add-on declared under its own name; Core owns the outbox and the delivery. */
   events?: PhisEventsCapabilityV1;
+  /** Telling this Add-on's own staff, by a topic it declared, that something needs a person; never in an unverified hook. */
+  notices?: PhisNoticesCapabilityV1;
   /** Reading who holds which product, and stating it as a source the Site allowed. */
   entitlements?: PhisEntitlementsCapabilityV1;
   /** Reading the Site's products, and registering this Add-on's own as their supplier. */

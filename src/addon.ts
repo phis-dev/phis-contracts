@@ -35,6 +35,7 @@ import type { PhisAddonBillingDescriptor } from "./billing.js";
 import type { PhisAddonPaymentsDescriptor } from "./payments.js";
 import type { PhisAddonEntitlementsDescriptor } from "./entitlements.js";
 import type { PhisAddonProductDescriptor } from "./products.js";
+import type { PhisAddonNoticeDescriptor } from "./notices.js";
 import type { PhisAddonQueryCatalog } from "./queries.js";
 import type { PhisAddonSchemaDescriptor } from "./schema.js";
 
@@ -283,21 +284,32 @@ export type PhisAddonEmittedEventDescriptor = {
  * Declared so `phis addon config` can list what is configurable, refuse a name nobody declared, and
  * check a value against its type before it is stored -- the same bargain as the schema and query
  * descriptors, one step smaller.
+ *
+ * Optional unless it says otherwise: a setting nobody answered keeps nothing from running. Only
+ * `required` makes a missing value block the Add-on on a Site, so a setting the Add-on cannot work
+ * without states it, and one it can read as "not set" (an optional number, an empty list) does not.
  */
 export type PhisAddonSettingDescriptor = {
   name: string;
   type: "text" | "integer" | "boolean";
   /** Shown by the CLI when it lists what an Add-on can be configured with. */
   description?: string;
-  /** Answered when the operator has set nothing. Absent means the Add-on must handle null. */
+  /** Answered when the operator has set nothing. Absent, the Add-on reads null for an unset setting and handles it. */
   default?: string | number | boolean;
+  /**
+   * The Add-on does not work without a value: while a Site has neither stored one nor a `default` answers
+   * it, the Add-on is not ready on that Site, and the setting is reported as missing. Absent or false, a
+   * missing value never blocks `ready`. Beside a `default` it blocks nothing, since the default answers.
+   */
+  required?: boolean;
 };
 
 /**
  * One declared setting as `GET /api/site/addons/{scope}/{name}/settings` answers it: the descriptor with what the
- * Site has now. `value` is the stored value, else the declared default, else null; `required` marks a setting
- * without a default, which keeps the Add-on from being ready until it is answered. `description` and
- * `default` are as declared (the Add-on's source language), null where none.
+ * Site has now. `value` is the stored value, else the declared default, else null; `required` is the
+ * descriptor's `required` (false where absent): such a setting without a value keeps the Add-on from being
+ * ready until it is answered. `description` and `default` are as declared (the Add-on's source language),
+ * null where none.
  */
 export type PhisAddonSettingView = {
   name: string;
@@ -924,6 +936,17 @@ export type PhisAddonManifestV1 = {
    */
   occasions?: PhisAddonOccasionDescriptor[];
   /**
+   * The topics this Add-on may tell its own staff about through `notices:v1`: per topic its severity, its
+   * audience on the Add-on's own ladder (a level it offers, one of its duties, or the Admins) and its words.
+   * Absent means none, and `raise` then has nothing it could be asked for. Declaring one requires
+   * `@phis/server/notices:v1` and `sourceLocale`, in which the words are written. Strictly checked
+   * (`readPhisAddonNotices`), at most `PHIS_ADDON_NOTICES_MAX` topics; covered by the manifest digest like
+   * every field, so the audience cannot widen under a running Site.
+   *
+   * Optional for the reason `settings` is: it arrived after the manifest version was in the wild.
+   */
+  notices?: PhisAddonNoticeDescriptor[];
+  /**
    * The products this package carries and supplies. Absent means none.
    *
    * Core registers them in the Site's product directory when the Add-on is enabled for the Site and on
@@ -937,10 +960,10 @@ export type PhisAddonManifestV1 = {
    * The language the texts this Add-on ships are written in, a locale key Core knows (`en`, `fr`, `pt-BR`):
    * the titles, summaries and descriptions of `products`, what it records through `translations:v1`
    * without naming a language (`@phis/contracts/products`, the source-language rule), and a billing
-   * renderer's words (`PhisBillingRendererProbe.texts`), the descriptions of its `levelDescriptions` and the labels and descriptions of its `duties`. An Add-on reads it from its package's
+   * renderer's words (`PhisBillingRendererProbe.texts`), the descriptions of its `levelDescriptions`, the labels and descriptions of its `duties` and the words of its `notices`. An Add-on reads it from its package's
    * `phis.sourceLocale`, the language its Module half is written in; one without a Module half states it here.
    *
-   * Required where the manifest declares `products`, `levels` or `duties`, requires `translations:v1` or provides
+   * Required where the manifest declares `products`, `levels`, `duties` or `notices`, requires `translations:v1` or provides
    * `@phis/server/service/billing-renderer`, refused there when absent or not a locale Core knows; absent
    * elsewhere, where the Add-on ships no texts. It never stands
    * for what a person types on the Site through the Add-on's Forms: that is the Site's language, or the

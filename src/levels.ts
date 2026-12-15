@@ -45,6 +45,7 @@ import {
   readPhisAddonSecretUses,
 } from "./addon.js";
 import { PHIS_CORE_CAPABILITIES } from "./core.js";
+import { readPhisAddonNotices } from "./notices.js";
 import { PHIS_GROUP_EDGE_LEVELS, PHIS_GROUP_LEVELS, type PhisGroupLevel } from "./capabilities.js";
 import { PHI_CMS_AREA_BY_KEY, isPhiCmsAreaKey, type PhiCmsAreaKey } from "./cms.js";
 import {
@@ -521,8 +522,10 @@ function describe(list: string, index: number, entry: unknown) {
  * requirement of every route and command (`readPhisAddonAreaAccess`); `requires` and `alsoAllowedBy` of
  * every query, `ownerParameter` with `ownerDuty`, and `requires` of every slot; `groupWriter.requires` and
  * `groupWriter.members`;
- * the `kind` and `nest` of every declared group. Conditions resolve against the Add-on's own ladder alone, and a
- * level they ask for must be one it offers.
+ * the `kind` and `nest` of every declared group; the topics of `notices` (`readPhisAddonNotices`), whose
+ * audience is a level or duty of the Add-on's own ladder or its Admins, with `notices:v1` and `sourceLocale`
+ * required beside them. Conditions resolve against the Add-on's own ladder alone, and a level they ask for
+ * must be one it offers.
  *
  * The vocabulary before ladders is refused by name rather than ignored -- `roles`, `requiresRole`,
  * `alsoAllowedByRole`, `ownerRole`, a slot's `requiresRole`, `groupWriter.allowedBy` and the route policy
@@ -588,6 +591,16 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
   const ladders: PhisKnownLadders = levels === 0
     ? new Map()
     : new Map([[addonId, { levels, duties: new Set<number>(duties.map((duty) => duty.bit)) }]]);
+
+  issues.push(...readPhisAddonNotices(manifest.notices, ladders.get(addonId) ?? null).issues);
+  if (Array.isArray(manifest.notices) && manifest.notices.length > 0) {
+    if (!requiredCapabilities.includes(PHIS_CORE_CAPABILITIES.notices)) {
+      issues.push(`notices: requires ${PHIS_CORE_CAPABILITIES.notices} in requiredCoreCapabilities`);
+    }
+    if (typeof manifest.sourceLocale !== "string" || !manifest.sourceLocale.trim()) {
+      issues.push("sourceLocale: required where the manifest declares notices, whose words are written in it");
+    }
+  }
 
   const routes = Array.isArray(manifest.apiRoutes) ? manifest.apiRoutes : [];
   routes.forEach((route: unknown, index: number) => {

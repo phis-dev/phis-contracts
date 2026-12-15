@@ -17,12 +17,14 @@
  */
 
 import type { PhisUserProjection } from "./capabilities.js";
+import type { PhisNoticeSeverityValue } from "./notices.js";
 
 /**
  * Who a thread is between.
  *
  * The kind is fixed when the thread is opened and is not a filter over its participants: it says which
- * conversation this is, and each one is offered, or not, by the Modules a Site runs.
+ * conversation this is, and each one is offered, or not, by the Modules a Site runs -- except `File` and
+ * `Notice`, which Core always offers and which have no participants.
  */
 export const PhisThreadKind = {
   /** Staff to Staff, between people who share a group. */
@@ -39,6 +41,15 @@ export const PhisThreadKind = {
    * `Internal`, only ever added to. Support and accounting read it beside the person's Support threads.
    */
   File: 4,
+  /**
+   * Something on the Site that needs a person, told to its staff by Core or an Add-on
+   * (`@phis/contracts/notices`): one thread per sender, topic and key, its state in
+   * `PhisThreadSummary.notice`. No participants: Core addresses the Staff whose standing on the sender's
+   * ladder meets the topic's audience, read when the thread is read, and the Site's Admins where nobody
+   * does; the Admin may always open one. Staff read it, mark it read and reply; nobody archives an open
+   * one -- it mirrors a condition only its sender can clear. `threads:v1` never reaches it.
+   */
+  Notice: 5,
 } as const;
 
 export type PhisThreadKindValue =
@@ -196,6 +207,29 @@ export type PhisThreadSummary = {
   latestMessageAt: string | null;
   /** `PhisThreadReaderFlag`: what holds for this reader, beside the thread's own `flags`. */
   readerFlags: number;
+  /** The notice this thread carries: present exactly for `PhisThreadKind.Notice`. */
+  notice?: PhisThreadNotice;
+};
+
+/**
+ * A notice as a thread list and a reader show it: who raised it, about what, how often and whether it is
+ * still open. The topic's words are the thread's subject and messages; this is the state beside them.
+ */
+export type PhisThreadNotice = {
+  /** The sender: an Add-on's id, or `@phis/server/core`. */
+  providerId: string;
+  topic: string;
+  /** Null where the topic was raised without a key. */
+  key: string | null;
+  severity: PhisNoticeSeverityValue;
+  /** `PhisNoticeFlag`: Resolved. */
+  flags: number;
+  /** How often it was raised since it was (re)opened. */
+  occurrences: number;
+  firstRaisedAt: string;
+  lastRaisedAt: string;
+  /** When it was last resolved; null while it is open and was never resolved. */
+  resolvedAt: string | null;
 };
 
 /** Bit flags of `PhisThreadSummary.readerFlags`; derived per reader, never stored on the thread. */
@@ -316,6 +350,9 @@ export type PhisThreadDetail = {
  *
  * `Internal` messages are never handed to an actorless Add-on. `Confidential` ones arrive with their
  * text withheld, whatever the Add-on's actor could read.
+ *
+ * A `Notice` is never reached here, with or without an actor, and `create` refuses the kind: notices are
+ * raised through `notices:v1`, and their sender does not read what staff reply.
  */
 export type PhisThreadsCapabilityV1 = {
   /** The threads the acting user is in, newest activity first. Needs an actor. */

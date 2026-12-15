@@ -75,6 +75,13 @@ export const PHIS_CORE_CAPABILITIES = {
   notifications: "@phis/server/notifications:v1",
   /** Announcing an event this Add-on declared under its own name, for the Add-ons of this Site that listen. */
   events: "@phis/server/events:v1",
+  /**
+   * Telling this Add-on's own staff that something needs a person (`notices.ts`, `PhisNoticesCapabilityV1`):
+   * one Thread per topic and key, addressed to the audience the manifest's `notices` declare on the Add-on's
+   * own ladder. Named here with the contracts release before the server release that delivers it, both
+   * rolled out together.
+   */
+  notices: "@phis/server/notices:v1",
   /** Who is entitled to what: read by whoever provides a thing, written by the sources the Site allowed. */
   entitlements: "@phis/server/entitlements:v1",
   /** The Site's products: registered by whoever supplies them, read by whoever sells or shows them. */
