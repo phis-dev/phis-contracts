@@ -85,8 +85,9 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   `PhisSupportDeliveryAnnouncement` (`"announced" | "alreadyDelivered" | "resolutionChanged"`): the release
   reply and the start of the requester window in one transaction, deduplicated by `externalRef`.
 - **`billing:v1` `retention?()`** answering `PhisBillingRetention` (`{ years }`); optional until Core offers it
-  (January 2027). The retention rule is stated in UTC: 1 January of the year after `issuedAt`'s year plus
-  `years`.
+  (January 2027). The retention rule has one time base, the Site's time zone: the start of 1 January after
+  the calendar year of `issuedAt` there, plus `years`; an Add-on computes it the same way with its
+  context's `site.timeZone`.
 - **`PHIS_THREAD_LOCKED_ERROR_CODE`** (`"thread_locked"`): Core's Site routes refuse a message to a locked
   thread with 409 and this code.
 - **Group rules in `entitlements:v1`** (breaking for an implementation or test double): `PhisEntitlement.origin`

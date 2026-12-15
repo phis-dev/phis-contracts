@@ -60,11 +60,10 @@ import type { PhisTaxability, PhisTaxTransactionId } from "./taxes.js";
  *   through `open`, for an acting user who may open it by these rules, or through `readFile`, the
  *   documents it issued or of its own sales, without one.
  *
- * Retention: `retainUntil` is 1 January (UTC) of the year after `issuedAt`'s year plus the Site's retention
- * period in years (`retention()`; a Site setting, 10 unless the operator sets another for the Site's law -- 8
- * in Germany), the same
- * for every issuer, Provider copies under Merchant of Record included; then Core removes the file and the
- * record. A person's deletion request inside that time detaches (`Detached`) rather than deletes. A
+ * Retention: `retainUntil` is the start of 1 January after the calendar year of `issuedAt`, both in the
+ * Site's time zone, plus the Site's retention period in years (`retention()`; a Site setting, 10 unless the
+ * operator sets another for the Site's law -- 8 in Germany), the same for every issuer, Provider copies
+ * under Merchant of Record included; then Core removes the file and the record. A person's deletion request inside that time detaches (`Detached`) rather than deletes. A
  * document keeps the `retainUntil` it was given when the setting changes later.
  */
 
@@ -745,12 +744,13 @@ export interface PhisBillingCapabilityV1 {
    */
   terms(): Promise<PhisBillingTerms>;
   /**
-   * The Site's retention period for billing documents, in whole years: a document's `retainUntil` is 1
-   * January (UTC) of the year after its `issuedAt`'s year plus `years`. For an issuer that keeps records of
-   * its own sales as long as their documents, and deletes them after -- it computes the same date as Core,
-   * in UTC. A document keeps the `retainUntil` it was given, so a later change of the setting moves only
-   * documents issued afterwards. Readable by every caller that requires the capability, without an acting
-   * user.
+   * The Site's retention period for billing documents, in whole years: a document's `retainUntil` is the
+   * start of 1 January after the calendar year of its `issuedAt`, both in the Site's time zone, plus
+   * `years`. For an issuer that keeps records of its own sales as long as their documents, and deletes them
+   * after -- it computes the same date as Core by the same rule, in the Site's time zone as its request,
+   * event or job context names it (`site.timeZone`). A document keeps the `retainUntil` it was given, so a
+   * later change of the setting moves only documents issued afterwards. Readable by every caller that
+   * requires the capability, without an acting user.
    *
    * Optional while Core does not offer it yet (planned for January 2027, together with the Shop's order
    * retention). An Add-on that finds it absent has no period to count with and deletes nothing by it; it
