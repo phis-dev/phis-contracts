@@ -91,10 +91,11 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   receipt, a confirmation and a Provider's document. Never part of `PhisBillingDocumentIssueInput`: an input
   naming it is refused. `PhisBillingRenderDocument` carries it, and a renderer prints it with the buyer's
   address where it is not `null`.
-- **`PhisUserDescription.customerNumber`** (`string | null`; breaking for an implementation or test double of
-  `users:v1`): `describe` answers the person's customer number on the Site always, like `subject` -- no field
-  of `PHIS_USER_FIELDS`, no grant, not logged as a field read; `null` where the Site has no prefix and for a
-  subject that is no member. The same number Core prints on billing documents.
+- **`users:v1` field `customerNumber`** (`PHIS_USER_FIELDS` grows, its bit is 16;
+  `PhisUserDescription.customerNumber?: string | null`): the person's customer number on the Site, the same
+  Core prints on billing documents; `null` where the Site has no prefix. A field like the others -- listed in
+  the manifest, granted for `background`, written to the access log, read by the roads that read `name` --
+  because it reveals the account id, by which an Add-on could recognise a person across the Sites of a Core.
 - **`billing:v1` `retention?()`** answering `PhisBillingRetention` (`{ years }`); optional until Core offers it
   (January 2027). The retention rule has one time base, the Site's time zone: the start of 1 January after
   the calendar year of `issuedAt` there, plus `years`; an Add-on computes it the same way with its

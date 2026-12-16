@@ -18,6 +18,7 @@ import type { PhisEntitlementSubject } from "./entitlements.js";
  * | `email`   | yes                        | yes                                          | yes                 |
  * | `phone`   | yes                        | yes                                          | yes                 |
  * | `address` | no                         | yes                                          | yes, their own      |
+ * | `customerNumber` | yes                 | yes                                          | yes                 |
  *
  * A Maintainer holds both accesses. Everybody else is answered nothing. Without an acting person -- a job,
  * an event handler -- Core answers only an Add-on whose manifest asks for background access
@@ -42,29 +43,32 @@ import type { PhisEntitlementSubject } from "./entitlements.js";
  */
 
 /** The groups of personal data a request names. */
-export const PHIS_USER_FIELDS = ["name", "email", "phone", "address"] as const;
+export const PHIS_USER_FIELDS = ["name", "email", "phone", "address", "customerNumber"] as const;
 export type PhisUserField = (typeof PHIS_USER_FIELDS)[number];
 
 /** How many people one `describe` names at most; more are refused. */
 export const PHIS_USERS_DESCRIBE_MAX = 100;
 
 /**
- * One person as `describe` answers them: the subject and the customer number always, every other part only
- * where it was asked for and may be read. `name` holds the profile's names and company; `phone` the profile's business
+ * One person as `describe` answers them: the subject always, every other part only where it was asked
+ * for and may be read. `name` holds the profile's names and company; `phone` the profile's business
  * telephone and mobile number, which apply on every Site as the rest of the profile does; `addresses` the
  * person's current addresses on this Site (`Removed` and `Superseded` ones are left out).
  */
 export type PhisUserDescription = {
   subject: PhisEntitlementSubject;
   /**
-   * The person's customer number on this Site: the Site's customer number prefix and the person's account
-   * number (`<PREFIX>-0001234`), the same Core tells the person at registration and prints on their billing
-   * documents (`PhisBillingDocument.customerNumber`). Always present, like `subject`: it is no field of
-   * `PHIS_USER_FIELDS`, needs no grant and is not written to the access log as a field read, since it is an
-   * identifier of the Site's own making and no contact detail. `null` where the Site has no prefix, and for a
-   * subject that is no member of this Site (answered as the subject alone).
+   * The field `customerNumber`: the person's customer number on this Site, the Site's customer number prefix
+   * and the person's account id (`<PREFIX>-0001234`), the same Core tells the person at registration and
+   * prints on their billing documents (`PhisBillingDocument.customerNumber`). `null` where the Site has no
+   * prefix.
+   *
+   * It is a field like the others -- asked for in the manifest, granted by the Site's admin for `background`,
+   * written to the access log -- because it reveals the account id, and an account holds for every Site of a
+   * Core: an Add-on reading it on several Sites could recognise the same person across them, which the
+   * opaque, per-Site subject keeps it from. Read by the same roads as `name`.
    */
-  customerNumber: string | null;
+  customerNumber?: string | null;
   name?: {
     firstName: string;
     lastName: string;
@@ -171,9 +175,8 @@ export type PhisSiteAddressInput = Pick<
 export type PhisUsersCapabilityV1 = {
   /**
    * Up to `PHIS_USERS_DESCRIBE_MAX` people, by subject, in the order asked; a subject that is no member
-   * of this Site -- a removed person's among them (`user.removed`) -- is answered as the subject alone
-   * (`customerNumber` `null`). The customer number is answered for every member, whatever `fields` names
-   * (none included); the fields asked for and readable are filled beside it.
+   * of this Site -- a removed person's among them (`user.removed`) -- is answered as the subject alone.
+   * Only the fields asked for and readable are filled.
    */
   describe(input: {
     subjects: readonly PhisEntitlementSubject[];
