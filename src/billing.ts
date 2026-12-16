@@ -19,8 +19,8 @@ import type { PhisTaxability, PhisTaxTransactionId } from "./taxes.js";
  * all of them in the Accounting Area (the Core module "Billing"). No Add-on owns the list: the documents
  * come from several issuers, and each Add-on works without the others.
  *
- * A document is immutable once issued: kind, number, issuer, content, subject, reference and links never
- * change. Only the file (once), the status, the settlements (added, never changed), a write-off,
+ * A document is immutable once issued: kind, number, customer number, issuer, content, subject, reference
+ * and links never change. Only the file (once), the status, the settlements (added, never changed), a write-off,
  * `creditedMinor`, `Credited`, `Detached`, `DunningEnded` and the delivery (until it went out) move, and
  * `paymentState` follows from them. A correction is a credit note, never an edit; cancelling an available
  * invoice is a credit note of its remaining total.
@@ -359,6 +359,17 @@ export type PhisBillingDocument = {
   kind: PhisBillingDocumentKind;
   /** As printed: from a number series for an issued invoice, credit note or reminder, the issuer's own for the others, the Provider's for its documents; `null` where none. */
   number: string | null;
+  /**
+   * The buyer's customer number as printed with the buyer: the Site's customer number prefix and the
+   * person's account id (`<PREFIX>-0001234`). Set by Core when the document is issued, like the number, and
+   * never changed after -- it stays when the document is detached, as the buyer's name and address do. Never
+   * handed over by an issuer: `issue` and `preview` take none and refuse an input naming one.
+   *
+   * An invoice carries its subject's; a credit note and a reminder carry the one of the invoice they refer to
+   * (`correctsId`), whoever issues them. `null` for a guest's purchase (no subject), where the Site had no
+   * prefix when the invoice was issued, for a receipt, a confirmation and a Provider's document.
+   */
+  customerNumber: string | null;
   /** A line for lists: "PhiVoice AI Pro, yearly", "Order 2611-ABCDEF". */
   label: string;
   issuer: PhisBillingDocumentIssuer;
@@ -428,7 +439,11 @@ export type PhisBillingDocument = {
   version: number;
 };
 
-/** What an Add-on hands Core to issue a document of the merchant's own. */
+/**
+ * What an Add-on hands Core to issue a document of the merchant's own. What only Core knows is Core's to set
+ * and never part of it -- the number of an invoice, credit note or reminder, and the buyer's
+ * `PhisBillingDocument.customerNumber`: an input naming `customerNumber` is refused (`invalid_input`).
+ */
 export type PhisBillingDocumentIssueInput = {
   kind: PhisBillingDocumentKind;
   /** The key of the series it is numbered from: required for `invoice`, `credit-note` and `reminder`, refused for the others. */

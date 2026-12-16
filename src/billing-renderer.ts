@@ -147,11 +147,16 @@ export type PhisBillingRendererProbe = {
  *
  * For a preview (`PhisBillingRenderInputFlag.Preview`) it is the document as `issue` would store it now:
  * `id` names no stored document, `number` is `null`, `issuedAt` is the given or the present moment, and
- * `paymentState` is what it would be at issue.
+ * `paymentState` is what it would be at issue; `customerNumber` is the one `issue` would set.
+ *
+ * `customerNumber` is the buyer's (`PhisBillingDocument.customerNumber`), set by Core at issue and never
+ * changed: a renderer prints it with the buyer's address, under its own word for it (`texts`, so the Site
+ * translates the label), where it is not `null`, and prints nothing in its place where it is -- never a
+ * number of its own making.
  */
 export type PhisBillingRenderDocument = Pick<
   PhisBillingDocument,
-  "id" | "kind" | "number" | "label" | "issuer" | "issuedAt" | "dueAt" | "total" | "reference"
+  "id" | "kind" | "number" | "customerNumber" | "label" | "issuer" | "issuedAt" | "dueAt" | "total" | "reference"
 > & {
   /** Seller, buyer, lines, totals with the taxes per taxability, payment instructions with the payment code, notes, a reminder's level. */
   content: PhisBillingDocumentContent;

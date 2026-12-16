@@ -84,6 +84,17 @@ Breaking, hence 0.15: a closed enum grows, and a setting without a default no lo
   `Resolved`) and `announceDelivery({ ticketId, expectedResolution, message, externalRef })` answering
   `PhisSupportDeliveryAnnouncement` (`"announced" | "alreadyDelivered" | "resolutionChanged"`): the release
   reply and the start of the requester window in one transaction, deduplicated by `externalRef`.
+- **`PhisBillingDocument.customerNumber`** (`string | null`; breaking for code that builds documents, such as a
+  test's fake Core): the buyer's customer number as printed (`<PREFIX>-0001234`, the Site's prefix and the
+  person's account id), set by Core at issue and never changed. An invoice carries its subject's, a credit
+  note and a reminder the one of their invoice; `null` for a guest's purchase, a Site without a prefix, a
+  receipt, a confirmation and a Provider's document. Never part of `PhisBillingDocumentIssueInput`: an input
+  naming it is refused. `PhisBillingRenderDocument` carries it, and a renderer prints it with the buyer's
+  address where it is not `null`.
+- **`PhisUserDescription.customerNumber`** (`string | null`; breaking for an implementation or test double of
+  `users:v1`): `describe` answers the person's customer number on the Site always, like `subject` -- no field
+  of `PHIS_USER_FIELDS`, no grant, not logged as a field read; `null` where the Site has no prefix and for a
+  subject that is no member. The same number Core prints on billing documents.
 - **`billing:v1` `retention?()`** answering `PhisBillingRetention` (`{ years }`); optional until Core offers it
   (January 2027). The retention rule has one time base, the Site's time zone: the start of 1 January after
   the calendar year of `issuedAt` there, plus `years`; an Add-on computes it the same way with its
@@ -558,7 +569,9 @@ storage for the Site's retention period (10 years unless set otherwise) after th
 gap-free from the Site's number series (`PhisBillingNumberSeries`, template `PHI-{YY}{xxxxx}`: the run of
 `x` is the serial's minimum width, `{YYYY}`, `{YY}` and `{MM}` are shown only, reset `none` or `yearly`),
 and shows a person all of theirs and Admin and Accountant all of them. A document never changes once
-issued; a correction is a credit note. `PhisBillingDocumentFlag` (`Voided`, `Credited`, `Detached`) and
+issued; a correction is a credit note. Core sets the buyer's `customerNumber` at issue (the Site's prefix
+and the person's account id; a credit note's and a reminder's from their invoice), which no issuer hands
+over. `PhisBillingDocumentFlag` (`Voided`, `Credited`, `Detached`) and
 `PhisBillingNumberSeriesFlag` (`Closed`, `Used`) carry its yes/no facts. The manifest field `billing`
 (`PhisAddonBillingDescriptor`) declares what an Add-on issues and who may issue for it. A document's
 `totals.taxes` name the `jurisdiction` of each rate, and a document that prints tax names the recorded
@@ -590,7 +603,7 @@ prints beyond text (`PhisBillingRendererFlag`: `SwissQrBill`, `EpcQr`, `PdfA`) a
 translation store under `<addonId>: billing document` -- or under `billing document, <qualifier>` for a key
 its `contexts` qualifies, so a word said differently per jurisdiction in one language (the tax id's label,
 the tax's name) is translated per jurisdiction; `render` is handed the document as Core stores it
-(`PhisBillingRenderDocument`: kind, number, dates, issuer, content with seller, buyer, lines, taxes per
+(`PhisBillingRenderDocument`: kind, number, the buyer's customer number, dates, issuer, content with seller, buyer, lines, taxes per
 taxability, payment instructions with the payment code, notes, a reminder's level, and the invoice a
 credit note or reminder refers to), the locale it formats in, its words in that language (`texts`,
 translated by the Site like every other text), the Site's time zone and its branding (the Theme's primary colour and its brand logo for light
