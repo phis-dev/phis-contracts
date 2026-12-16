@@ -45,3 +45,10 @@ export const PHIS_REQUEST_SEARCH_HEADER = "x-phis-request-search" as const;
  * address where there is none. Anybody may send it; all it can do is put the sender under a limit.
  */
 export const PHIS_FORM_RELAY_HEADER = "x-phis-form-relay" as const;
+
+/**
+ * The route a Site answers on its own port while it takes requests: `200` ready, `503` drained or starting.
+ * The Site (`@phis/ui`) serves it, and phis writes it into the health checks and the local-only rule of the
+ * web server files (`phis site config nginx|apache|caddy`), so both name it from here.
+ */
+export const PHIS_SITE_READY_PATH = "/api/site/ready" as const;
