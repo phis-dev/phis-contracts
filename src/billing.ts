@@ -360,14 +360,17 @@ export type PhisBillingDocument = {
   /** As printed: from a number series for an issued invoice, credit note or reminder, the issuer's own for the others, the Provider's for its documents; `null` where none. */
   number: string | null;
   /**
-   * The buyer's customer number as printed with the buyer: the Site's customer number prefix and the
-   * person's account id (`<PREFIX>-0001234`). Set by Core when the document is issued, like the number, and
-   * never changed after -- it stays when the document is detached, as the buyer's name and address do. Never
-   * handed over by an issuer: `issue` and `preview` take none and refuse an input naming one.
+   * The buyer's customer number as printed with the buyer: the person's number on the Site, given once from
+   * the Site's customer number series (`PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY`) and never changed. Set by
+   * Core when the document is issued, like the number, and never changed after -- it stays when the document
+   * is detached, as the buyer's name and address do. Never handed over by an issuer: `issue` and `preview`
+   * take none and refuse an input naming one.
    *
-   * An invoice carries its subject's; a credit note and a reminder carry the one of the invoice they refer to
-   * (`correctsId`), whoever issues them. `null` for a guest's purchase (no subject), where the Site had no
-   * prefix when the invoice was issued, for a receipt, a confirmation and a Provider's document.
+   * An invoice carries its subject's; issuing one for a person who has no number yet gives them one from the
+   * open customer number series, in the same transaction. A credit note and a reminder carry the one of the
+   * invoice they refer to (`correctsId`), whoever issues them. `null` for a guest's purchase (no subject),
+   * where the Site had no open customer number series when the invoice was issued, for a receipt, a
+   * confirmation and a Provider's document.
    */
   customerNumber: string | null;
   /** A line for lists: "PhiVoice AI Pro, yearly", "Order 2611-ABCDEF". */
@@ -580,19 +583,27 @@ export const PHIS_BILLING_DOCUMENT_NUMBER_MAX_LENGTH = 40;
  * document's number is a used number, not a gap. Once a series has numbered a document (`Used`), its key,
  * template and reset never change and its kinds can only grow; a new template is a new series with the
  * same key, which closes the old one in the same step. At most one open series per key.
+ *
+ * The customer number series (`PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY`) follows the same template, reset
+ * and versioning; its year and month are those of the day a person is given their number, and a number
+ * another person of the Site already holds (from an earlier template) is passed over, never given twice.
  */
 export type PhisBillingNumberSeries = {
   id: PhisBillingNumberSeriesId;
-  /** What `issue` names ("invoice", "credit-note", "reminder"); at most one open series per key. */
+  /**
+   * What `issue` names ("invoice", "credit-note", "reminder"); at most one open series per key.
+   * `PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY` is the Site's customer number series.
+   */
   key: string;
   /** For people: "Invoices 2027 onwards". */
   label: string;
   /** "PHI-{YY}{xxxxx}" (above). */
   template: string;
   reset: PhisBillingNumberSeriesReset;
+  /** At least one for a document series; none for the customer number series. */
   kinds: readonly PhisBillingNumberedDocumentKind[];
   /**
-   * The Add-ons that may number from it. Core's dunning numbers its reminders from the series the Site's
+   * The Add-ons that may number from it; none for the customer number series. Core's dunning numbers its reminders from the series the Site's
    * dunning settings name, whatever this says.
    */
   sources: readonly string[];
@@ -604,11 +615,21 @@ export type PhisBillingNumberSeries = {
   closedAt: string | null;
 };
 
+/**
+ * The key of a Site's customer number series: the one series that numbers people, not documents. Every
+ * member of the Site gets a number from its open series once -- when they become a member, or when an
+ * invoice is issued to them before they have one -- and keeps it: a new template (a new series with this
+ * key) numbers only those who have none yet. It names no kinds and no sources, no document is numbered
+ * from it, and no Add-on lists it (`listSeries`). Without an open series of this key nobody is given a
+ * number, and those without one read `null`. What it gives is `PhisBillingDocument.customerNumber` and the `users:v1` field `customerNumber`.
+ */
+export const PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY = "customer";
+
 /** Bit flags of `PhisBillingNumberSeries.flags`. */
 export const PhisBillingNumberSeriesFlag = {
   /** No longer numbers anything; its issued documents stay. */
   Closed: 1 << 0,
-  /** It has numbered a document: key, template and reset are fixed, kinds can only be added. */
+  /** It has numbered a document (or, the customer number series, a person): key, template and reset are fixed, kinds can only be added. */
   Used: 1 << 1,
 } as const;
 

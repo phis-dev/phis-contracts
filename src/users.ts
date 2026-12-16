@@ -58,15 +58,15 @@ export const PHIS_USERS_DESCRIBE_MAX = 100;
 export type PhisUserDescription = {
   subject: PhisEntitlementSubject;
   /**
-   * The field `customerNumber`: the person's customer number on this Site, the Site's customer number prefix
-   * and the person's account id (`<PREFIX>-0001234`), the same Core tells the person at registration and
-   * prints on their billing documents (`PhisBillingDocument.customerNumber`). `null` where the Site has no
-   * prefix.
+   * The field `customerNumber`: the person's customer number on this Site, given once from the Site's
+   * customer number series (`PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY` in `billing`) and never changed after
+   * -- the same Core tells the person at registration and prints on their billing documents
+   * (`PhisBillingDocument.customerNumber`). `null` where the person was given none (no open customer number
+   * series when they joined, and no invoice since).
    *
    * It is a field like the others -- asked for in the manifest, granted by the Site's admin for `background`,
-   * written to the access log -- because it reveals the account id, and an account holds for every Site of a
-   * Core: an Add-on reading it on several Sites could recognise the same person across them, which the
-   * opaque, per-Site subject keeps it from. Read by the same roads as `name`.
+   * written to the access log -- because it is a personal identifier: it names the same person on every
+   * document and in every record that carries it. Read by the same roads as `name`.
    */
   customerNumber?: string | null;
   name?: {

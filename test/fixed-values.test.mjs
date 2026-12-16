@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { PHIS_ADDON_HOOK_DELIVERY_RETRIES } from "../dist/addon.js";
+import { PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY } from "../dist/billing.js";
 import * as addonIndex from "../dist/addon-index.js";
 import { PHIS_NOTICE_AUDIENCE_ADMINS } from "../dist/notices.js";
 import { PHIS_THREAD_LOCKED_ERROR_CODE } from "../dist/threads.js";
@@ -12,6 +13,8 @@ test("fixed values keep their spelling", () => {
   assert.deepEqual(PHIS_ADDON_HOOK_DELIVERY_RETRIES, ["onFailure"]);
   assert.equal(PHIS_NOTICE_AUDIENCE_ADMINS, "admins");
   assert.equal(PHIS_THREAD_LOCKED_ERROR_CODE, "thread_locked");
+  // The customer number series is named by this key in the Accounting Area, the CLI and the database's check.
+  assert.equal(PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY, "customer");
 });
 
 test("an Add-on reaches them through /addon", () => {
