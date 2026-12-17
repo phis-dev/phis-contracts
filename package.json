@@ -136,6 +136,11 @@
       "import": "./dist/entitlements.js",
       "default": "./dist/entitlements.js"
     },
+    "./access-log": {
+      "types": "./dist/access-log.d.ts",
+      "import": "./dist/access-log.js",
+      "default": "./dist/access-log.js"
+    },
     "./users": {
       "types": "./dist/users.d.ts",
       "import": "./dist/users.js",

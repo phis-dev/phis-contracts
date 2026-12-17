@@ -1,3 +1,4 @@
+export * from "./access-log.js";
 export * from "./addon.js";
 export * from "./assets.js";
 export * from "./billing.js";

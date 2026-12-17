@@ -30,6 +30,7 @@ import type {
   PhisServiceKind,
 } from "./core.js";
 import type { PhiAddonMediaLimits } from "./server-capabilities.js";
+import type { PhisAddonAccessLogAccess } from "./access-log.js";
 import type { PhisAddonUsersAccess } from "./users.js";
 import type { PhisAddonBillingDescriptor } from "./billing.js";
 import type { PhisAddonPaymentsDescriptor } from "./payments.js";
@@ -1113,6 +1114,12 @@ export type PhisAddonManifestV1 = {
    * not listed is refused on every road. Optional for the reason `settings` is.
    */
   users?: PhisAddonUsersAccess;
+  /**
+   * What this Add-on reads of the Site's access records through `access-log:v1`: the optional fields beyond
+   * the classes (`ipPrefix`, `visitorKey`, `userAgent`). The Site's admin grants them per Site; a field
+   * not granted is `null` in every record. Required with `access-log:v1`, and part of the digest.
+   */
+  accessLog?: PhisAddonAccessLogAccess;
   /**
    * What this Add-on learns about the client of a request (`PhisAddonRequestContext.client`): the fields it
    * asks for, without duplicates. Absent asks for none; `flags.GlobalPrivacyControl` arrives regardless. The

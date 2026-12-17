@@ -116,6 +116,13 @@ export const PHIS_CORE_CAPABILITIES = {
    */
   users: "@phis/server/users:v1",
   /**
+   * The Site's access records -- one normalized record per page request, from the Site itself and later from
+   * web-server logs -- read by cursor (`access-log.ts`, `PhisAccessLogCapabilityV1`). Named `access-log`
+   * because `access` already means the Site's access policies. Without the Site admin's grant for this
+   * Add-on (`phis addon access-log`) there are no records at all.
+   */
+  accessLog: "@phis/server/access-log:v1",
+  /**
    * Words this Add-on keeps -- a listing's hint -- as source texts of the Site's translation store, and
    * read in a reader's language (`translation.ts`, `PhisTranslationsCapabilityV1`).
    */
@@ -315,6 +322,18 @@ export const PHIS_SERVICE_KINDS = {
    * interface is `PhisBillingRendererV1` in `@phis/contracts/billing-renderer`.
    */
   billingRenderer: "@phis/server/service/billing-renderer",
+  /**
+   * Reading a web server's access log for Core: parsing lines in the format a server writes (nginx or Apache
+   * "combined", Caddy JSON, IIS W3C) into access records (`PhisAccessLogSourceAdapterV1` in
+   * `@phis/contracts/access-log`).
+   *
+   * **A contract without a Core delivery yet.** The interface is stated so an Add-on can be built against
+   * it; Core does not yet read a journal or a file, resolve an implementation or call it, so an installed
+   * one parses nothing until the server release that builds it. Core will read the lines and hand them
+   * over; an implementation is a pure function and reads no file and no journal itself. The Site's own
+   * records (`access-log:v1`) need none of this.
+   */
+  accessLog: "@phis/server/service/access-log",
 } as const;
 
 export type PhisServiceKind =
@@ -349,6 +368,7 @@ export const PHIS_SERVICE_INTERFACE_VERSIONS: Readonly<Record<PhisServiceKind, n
   [PHIS_SERVICE_KINDS.taxes]: 1,
   [PHIS_SERVICE_KINDS.taxRates]: 1,
   [PHIS_SERVICE_KINDS.billingRenderer]: 1,
+  [PHIS_SERVICE_KINDS.accessLog]: 1,
 };
 
 export const PHIS_SERVICE_INTERFACE_DIGESTS: Readonly<Record<PhisServiceKind, string>> = {
@@ -372,4 +392,6 @@ export const PHIS_SERVICE_INTERFACE_DIGESTS: Readonly<Record<PhisServiceKind, st
     "66df0d11baf2398e47dae77f865b8e1995d4fa359f9dcf37e09e94e3a541e4d5",
   [PHIS_SERVICE_KINDS.billingRenderer]:
     "035421cf6e483a92baa30a2199737af34f3a646b3be66534d2f3618241be22ae",
+  [PHIS_SERVICE_KINDS.accessLog]:
+    "9bed35863a8db03b06784562f3d135264d9297fc6d3b5b8739b294aa89ac177c",
 };
