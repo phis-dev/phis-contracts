@@ -627,6 +627,8 @@ export type PhisCdnAdminListV1 = {
     flags: number;
     /** The storage profile of the private bucket; null where none is attached, absent from a server before 0.14. */
     privateProfileKey?: string | null;
+    /** The hosts the Site's CDN may import files from (`phis cdn import-hosts`), read-only here. */
+    importHosts: string[];
   } | null;
   files: PhisCdnAdminFileV1[];
   total: number;
