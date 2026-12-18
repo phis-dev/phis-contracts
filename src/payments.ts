@@ -259,6 +259,16 @@ export type PhisPaymentCaptureMode = "automatic" | "manual";
 export type PhisPaymentCheckoutKind = "redirect" | "provider-ui";
 
 /**
+ * A hint for provider-hosted or embedded checkout UIs: the colours and corner style the consumer's page
+ * wears. Providers may ignore it. Colours are `#RRGGBB`.
+ */
+export type PhisPaymentCheckoutAppearance = {
+  backgroundColor?: string;
+  buttonColor?: string;
+  borderStyle?: "rounded" | "rectangular" | "pill";
+};
+
+/**
  * What a method is wanted for; absent means `one-time`. `recurring` asks for the methods that can collect
  * a subscription in at least one collection mode under the probed pricing policy, each with its
  * `collection`: a method with `collection.automatic` also declares `stored` (it is stored while the
@@ -1007,6 +1017,8 @@ export type PhisPaymentCreateInput = {
    * asks for an e-mail address starts from this one. Never read back: the consumer's own stays what counts.
    */
   customerEmail?: string | null;
+  /** A hint for provider-hosted/embedded checkout UIs; providers may ignore it. */
+  appearance?: PhisPaymentCheckoutAppearance;
 };
 
 export type PhisPaymentCommandInput = {
@@ -1387,6 +1399,8 @@ export type PhisPaymentProviderCommand = {
       expiresAt?: string | null;
       /** As `PhisPaymentCreateInput.customerEmail`; sent only where the consumer stated one. */
       customerEmail?: string | null;
+      /** As `PhisPaymentCreateInput.appearance`; sent only where the consumer stated one. */
+      appearance?: PhisPaymentCheckoutAppearance;
       /**
        * Exactly under `stated`: the calculation's `tax` additions, to charge and show as stated -- the
        * Provider computes no tax and reports none of its own; `null` under every other handling.
@@ -1483,12 +1497,16 @@ export interface PhisPaymentProviderV1 {
    * of a Provider that declares `stored.setup` with `alone`. The binding it answers is what
    * `observeStoredMethod` is asked with until the method exists; from then on that answers the method's
    * own binding. `rejected` and `unknown` both mean no page was opened that Core can send anybody to.
+   * The page is of the kind `checkoutKind` names: Core passes the kind the consumer asked for and accepts
+   * only a plan of that kind, as with a payment's `checkoutKind`. Absent means `redirect`; a Provider that
+   * cannot open the other kind answers `rejected`.
    */
   setupStoredMethod?(input: {
     storedMethodId: PhisPaymentStoredMethodId;
     providerIdempotencyKey: string;
     payerReference: string;
     methodKey: string | null;
+    checkoutKind?: PhisPaymentCheckoutKind;
     returnUrl: string;
     notificationUrl: string;
     signal: AbortSignal;
@@ -1928,6 +1946,13 @@ export type PhisPaymentDiscount = {
  * address itself hands the Provider (`PhisPaymentPricing.customer`), and what the Provider's page collected
  * (`PhisPaymentObservedTotals.customer`). `name`, `line1`, `line2` and `city` are `null` where their side
  * does not know them.
+ *
+ * `addressSource` describes the main address (`country` .. `city`): whether it is the billing or the
+ * shipping address. `shipping` is a shipping address that differs from the main one; absent, goods go to the
+ * main address, or nothing is shipped. It is the consumer's statement on `PhisPaymentPricing.customer`, and
+ * it takes the main address's shape without `taxIds` and `addressSource`, with the same null rules; Core
+ * validates it like the main address and hands it to the Provider unchanged. The Provider's observed totals
+ * do not report it.
  */
 export type PhisPaymentCustomerDetails = {
   country: string;
@@ -1939,6 +1964,7 @@ export type PhisPaymentCustomerDetails = {
   line1: string | null;
   line2: string | null;
   city: string | null;
+  shipping?: Omit<PhisPaymentCustomerDetails, "taxIds" | "addressSource" | "shipping">;
 };
 
 /**
