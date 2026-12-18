@@ -820,6 +820,13 @@ export type PhisPaymentSubscriptionCreateInput = {
   documentSubject?: PhisEntitlementSubject | null;
   /** The list line of its documents ("PhiVoice AI Pro, yearly"); absent or `null`: each payment's description. */
   documentLabel?: string | null;
+  /**
+   * Where the payer is reached, as for `PhisPaymentCreateInput.customerEmail`; stated to the first payment's checkout only.
+   * Absent or `null`: unknown.
+   */
+  customerEmail?: string | null;
+  /** A hint for the first payment's provider-hosted/embedded checkout UI, as for `PhisPaymentCreateInput.appearance`; providers may ignore it. */
+  appearance?: PhisPaymentCheckoutAppearance;
 };
 
 /** `now`: the unused share of the paid period is credited and a new term starts; `period-end`: at the next boundary. */
