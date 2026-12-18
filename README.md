@@ -339,7 +339,7 @@ What it covers:
   `readPhisAddonNotices` checks them, `validatePhisAddonManifestAccess` includes it.
 - **Secrets** -- `PhisAddonManifestV1.secrets` declares every secret the Add-on reads
   (`PhisAddonSecretDescriptor`: `name`, `scope` `site` or `addon`, `description`, `flags` with
-  `PhisAddonSecretFlag.Required`); `secrets.read` refuses a name and scope not declared, and a hook's
+  `PhisAddonSecretFlag.Required`, or `Generated`: Core creates a random value, 32 bytes as 64 hex characters, where none is stored, never shows it and never overwrites a stored one); `secrets.read` refuses a name and scope not declared, and a hook's
   `verification.secret` names one of them.
   `secretKinds` and `secretUses` add instances created at run time (see 0.14.0): a name starting with `i.`
   is refused in `secrets`.

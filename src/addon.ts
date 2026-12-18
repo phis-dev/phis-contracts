@@ -440,6 +440,19 @@ export const PhisAddonSecretFlag = {
    * for a Site. Without the bit the Add-on works without it and reads `null`.
    */
   Required: 1 << 0,
+  /**
+   * Core creates a random value where none is stored: on `phis addon reconcile` (the step after every
+   * install and upgrade) for each Site the Add-on is enabled for (scope `site`) or once (scope `addon`),
+   * and on `phis addon site --enable` for that Site. Until then the Add-on reads `null`. The Add-on reads it like any secret; an operator may still replace it (`phis secret set`), and
+   * Core never overwrites a stored value. A Generated secret counts as set once it is generated, so it
+   * never shows as missing under `Required`.
+   *
+   * The value is 32 random bytes from the operating system's CSPRNG, written as 64 lowercase hex
+   * characters. Generated implies the secret is never shown: Core neither prints nor logs it, and no
+   * Admin surface displays it; the operator learns only that it was generated. Use it for keys only the
+   * Add-on itself needs (a signing key for links), never for a credential an external service issues.
+   */
+  Generated: 1 << 1,
 } as const;
 
 /* ------------------------------------------------------------------------------------------------ */
