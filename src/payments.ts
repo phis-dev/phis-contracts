@@ -1855,8 +1855,9 @@ export type PhisPaymentGrantedOperation =
 
 /**
  * Who may take a merchant action (capture, refund, cancel) on a payment. A person acting through the
- * consumer meets `requires` (any one condition on the consumer's own ladder, `PhisLevelRequirement`; empty:
- * no person); a job or an event handler of the consumer is listed by id. An action that comes from a
+ * consumer meets `requires` (any one condition on the consumer's own ladder, `PhisLevelRequirement`); the
+ * Site's Admin and an authenticated operator always may, so an empty `requires` admits those two and nobody
+ * else. An action absent from the grant is nobody's. A job or an event handler of the consumer is listed by id. An action that comes from a
  * bridged external system runs through the bridge Add-on's own event handler (listed in `events`); a
  * verified hook is none of these. An optional `hooks` list may be added later (additive).
  */

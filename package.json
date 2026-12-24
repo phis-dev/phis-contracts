@@ -136,6 +136,11 @@
       "import": "./dist/entitlements.js",
       "default": "./dist/entitlements.js"
     },
+    "./email-proof": {
+      "types": "./dist/email-proof.d.ts",
+      "import": "./dist/email-proof.js",
+      "default": "./dist/email-proof.js"
+    },
     "./access-log": {
       "types": "./dist/access-log.d.ts",
       "import": "./dist/access-log.js",
@@ -222,10 +227,10 @@
     "NOTICE"
   ],
   "devDependencies": {
-    "@types/node": "^24.19.4",
-    "eslint": "^10.16.0",
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.77.0"
   },
   "repository": {
     "type": "git",

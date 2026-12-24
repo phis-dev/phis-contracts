@@ -31,6 +31,7 @@ import type {
 } from "./core.js";
 import type { PhiAddonMediaLimits } from "./server-capabilities.js";
 import type { PhisAddonAccessLogAccess } from "./access-log.js";
+import type { PhisAddonEmailProofDescriptor } from "./email-proof.js";
 import type { PhisAddonUsersAccess } from "./users.js";
 import type { PhisAddonBillingDescriptor } from "./billing.js";
 import type { PhisAddonPaymentsDescriptor } from "./payments.js";
@@ -1140,6 +1141,11 @@ export type PhisAddonManifestV1 = {
    * not granted is `null` in every record. Required with `access-log:v1`, and part of the digest.
    */
   accessLog?: PhisAddonAccessLogAccess;
+  /**
+   * What this Add-on has visitors confirm an e-mail address for through `email-proof:v1`: the purposes, each
+   * with what the operator is told and, if wanted, one sentence for the mail. Required with `email-proof:v1`.
+   */
+  emailProofs?: PhisAddonEmailProofDescriptor[];
   /**
    * What this Add-on learns about the client of a request (`PhisAddonRequestContext.client`): the fields it
    * asks for, without duplicates. Absent asks for none; `flags.GlobalPrivacyControl` arrives regardless. The

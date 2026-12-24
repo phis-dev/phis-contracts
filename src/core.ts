@@ -123,6 +123,12 @@ export const PHIS_CORE_CAPABILITIES = {
    */
   accessLog: "@phis/server/access-log:v1",
   /**
+   * Having a visitor confirm an e-mail address by a code Core mails (`email-proof.ts`,
+   * `PhisEmailProofCapabilityV1`), for the purposes the manifest declares in `emailProofs`. Core words the mail,
+   * counts and limits; it signs nobody in and knows no account.
+   */
+  emailProof: "@phis/server/email-proof:v1",
+  /**
    * Words this Add-on keeps -- a listing's hint -- as source texts of the Site's translation store, and
    * read in a reader's language (`translation.ts`, `PhisTranslationsCapabilityV1`).
    */

@@ -48,6 +48,7 @@ import {
 } from "./addon.js";
 import { PHIS_CORE_CAPABILITIES } from "./core.js";
 import { readPhisAddonNotices } from "./notices.js";
+import { readPhisAddonEmailProofs } from "./email-proof.js";
 import { PHIS_GROUP_EDGE_LEVELS, PHIS_GROUP_LEVELS, type PhisGroupLevel } from "./capabilities.js";
 import { PHI_CMS_AREA_BY_KEY, isPhiCmsAreaKey, type PhiCmsAreaKey } from "./cms.js";
 import {
@@ -528,7 +529,8 @@ function describe(list: string, index: number, entry: unknown) {
  * the `kind` and `nest` of every declared group; the topics of `notices` (`readPhisAddonNotices`), whose
  * audience is a level or duty of the Add-on's own ladder or its Admins, with `notices:v1` and `sourceLocale`
  * required beside them; `cdn` (`readPhisAddonCdnDescriptor`); `eventDelivery` (`readPhisAddonEventDelivery`),
- * only beside `eventHandlers`; a hook's `verification.deliveryRetry`, one of `PHIS_ADDON_HOOK_DELIVERY_RETRIES`
+ * only beside `eventHandlers`; `emailProofs`
+ * (`readPhisAddonEmailProofs`), there exactly with `email-proof:v1`; a hook's `verification.deliveryRetry`, one of `PHIS_ADDON_HOOK_DELIVERY_RETRIES`
  * and only beside `deliveryIdHeader`. Conditions resolve against the Add-on's own ladder alone, and a level they ask for
  * must be one it offers.
  *
@@ -604,6 +606,16 @@ export function validatePhisAddonManifestAccess(manifest: unknown): string[] {
       issues.push(`${where}: needs deliveryIdHeader, by which a delivery is known again`);
     }
   });
+
+  issues.push(...readPhisAddonEmailProofs(manifest.emailProofs).issues);
+  const requiresEmailProof = requiredCapabilities.includes(PHIS_CORE_CAPABILITIES.emailProof);
+  if (requiresEmailProof && (manifest.emailProofs === undefined
+    || (Array.isArray(manifest.emailProofs) && manifest.emailProofs.length === 0))) {
+    issues.push(`emailProofs: must state at least one purpose with ${PHIS_CORE_CAPABILITIES.emailProof}`);
+  }
+  if (!requiresEmailProof && manifest.emailProofs !== undefined) {
+    issues.push(`emailProofs: requires ${PHIS_CORE_CAPABILITIES.emailProof} in requiredCoreCapabilities`);
+  }
 
   issues.push(...readPhisAddonEventDelivery(manifest.eventDelivery).issues);
   if (manifest.eventDelivery !== undefined && !(Array.isArray(manifest.eventHandlers) && manifest.eventHandlers.length > 0)) {

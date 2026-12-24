@@ -41,6 +41,7 @@ import type { PhisSiteIdentityCapabilityV1 } from "./site-identity.js";
 import type { PhisTaxesCapabilityV1 } from "./taxes.js";
 import type { PhisThreadsCapabilityV1 } from "./threads.js";
 import type { PhisAccessLogCapabilityV1 } from "./access-log.js";
+import type { PhisEmailProofCapabilityV1 } from "./email-proof.js";
 import type { PhisUserChangedEventFacts, PhisUserRegisteredEventFacts, PhisUserRemovedEventFacts, PhisUsersCapabilityV1 } from "./users.js";
 
 /**
@@ -186,6 +187,8 @@ export type PhisAddonCapabilities = {
   users?: PhisUsersCapabilityV1;
   /** The Site's access records by cursor, as far as the Site's admin granted this Add-on; never in an unverified hook. */
   accessLog?: PhisAccessLogCapabilityV1;
+  /** Confirming an e-mail address by a code; `send` and `confirm` only while handling a route. */
+  emailProof?: PhisEmailProofCapabilityV1;
   /** This Add-on's own words as source texts of the Site's translation store, and read in a reader's language. */
   translations?: PhisTranslationsCapabilityV1;
   /** The Site's billing documents: reading them by the access rules of `billing:v1`, and issuing the merchant's own as an allowed source. */

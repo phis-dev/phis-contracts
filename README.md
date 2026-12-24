@@ -15,6 +15,7 @@ and change at different moments.
 @phis/contracts/addon                what phis and a separately shipped Add-on promise each other
 @phis/contracts/payments             the approved Payment consumer, Provider and merchant-profile types
 @phis/contracts/billing              the Site's billing documents: archived, issued and numbered by Core, read by their person and staff
+@phis/contracts/email-proof          confirming a visitor's e-mail address by a code Core mails (email-proof:v1)
 @phis/contracts/billing-renderer     the Add-on that prints a billing document as PDF for Core (service kind)
 @phis/contracts/taxes                a sale's tax through Core (taxes:v1), the tax service and the rate source an Add-on supplies
 @phis/contracts/access               the authorization vocabulary phis and @phis/ui both evaluate
@@ -103,6 +104,11 @@ Breaking: payments, taxes, `assets:v1 usage`, `cdn-publish:v1` and the Site tran
   writes. Into a Company or Project, accepting makes a member at once and never an account.
 - An `internal` route is reached by any visitor through the Site and authorizes its caller itself; the comments
   said otherwise. Nothing changes in behaviour.
+- **`email-proof:v1`** (`/email-proof`, re-exported from `/addon`; additive): having a visitor confirm an e-mail
+  address by a six-digit code Core mails. `PHIS_CORE_CAPABILITIES.emailProof`,
+  `PhisAddonCapabilities.emailProof` (`PhisEmailProofCapabilityV1`: `send`, `confirm`, `check`), the manifest's
+  `emailProofs` (`PhisAddonEmailProofDescriptor`, read by `readPhisAddonEmailProofs`; stated exactly with the
+  capability) and `PhisEmailProofError`.
 
 ## 0.15.0
 
