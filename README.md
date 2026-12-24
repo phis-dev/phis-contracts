@@ -109,7 +109,10 @@ Breaking: payments, taxes, `assets:v1 usage`, `cdn-publish:v1` and the Site tran
   address by a six-digit code Core mails. `PHIS_CORE_CAPABILITIES.emailProof`,
   `PhisAddonCapabilities.emailProof` (`PhisEmailProofCapabilityV1`: `send`, `confirm`, `check`), the manifest's
   `emailProofs` (`PhisAddonEmailProofDescriptor`, read by `readPhisAddonEmailProofs`; stated exactly with the
-  capability) and `PhisEmailProofError`.
+  capability) and `PhisEmailProofError`. A `mailLine` is one line without a `%` placeholder and holds nothing a
+  mail program reads as a link (`://`, `www.`, `@`, a domain name, an IPv4 address or a `mailto:`-like scheme):
+  `readPhisAddonEmailProofs` refuses it, so an Add-on's build check says what installing it would.
+  `phisMailLineReadsAsLink` is that test, which Core also asks of a translation before it sends one.
 
 ## 0.15.0
 

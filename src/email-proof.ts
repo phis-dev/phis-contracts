@@ -18,8 +18,9 @@ export type PhisAddonEmailProofDescriptor = {
   description: string;
   /**
    * One sentence Core puts into the mail, after the code: why the person is asked ("You need it to finish your
-   * order."). In English, as an occasion's lines are; Core translates it. 1 to 300 characters, no line break, no
-   * address (`://`, `www.`) and no `%` placeholder. Absent: Core's own sentences stand alone.
+   * order."). In English, as an occasion's lines are; Core translates it. Trimmed, 1 to 300 characters, no line
+   * break or control character, no `%` placeholder and nothing a mail program reads as a link
+   * (`phisMailLineReadsAsLink`). Absent: Core's own sentences stand alone.
    */
   mailLine?: string;
 };
@@ -34,8 +35,19 @@ export const PHIS_EMAIL_PROOF_CODE_DIGITS = 6;
 export const PHIS_EMAIL_PROOF_SUBJECT_MAX = 200;
 
 const DESCRIPTOR_KEYS: readonly string[] = ["purpose", "description", "mailLine"];
-/** A link in the mail would be followed by whoever trusts the frame around it, and `%n` has nothing to stand for. */
-const MAIL_LINE_REFUSED = /:\/\/|www\.|%|[\u0000-\u001f\u007f\u2028\u2029]/iu;
+/** `%n` has nothing to stand for, and the line is one line. */
+const MAIL_LINE_REFUSED = /%|[\u0000-\u001f\u007f\u2028\u2029]/u;
+const MAIL_LINE_LINK = /@|:\/\/|www\.|[\p{L}\p{N}-]\.(?:\p{L}{2,}|xn--)|\d{1,3}(?:\.\d{1,3}){3}|\b(?:mailto|tel|sms|data|javascript):/iu;
+
+/**
+ * Whether a mail program would turn something in `text` into a link: `://`, `www.`, `@`, a domain name, an IPv4
+ * address or a `mailto:`, `tel:`, `sms:`, `data:` or `javascript:` scheme, read after NFKC. A `mailLine` stands
+ * in a mail people trust, so the manifest reader refuses such a line, and Core asks the same of a translation
+ * before it sends one.
+ */
+export function phisMailLineReadsAsLink(text: string): boolean {
+  return MAIL_LINE_LINK.test(text.normalize("NFKC"));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -83,8 +95,9 @@ export function readPhisAddonEmailProofs(
       issues.push(`${at}.description: must be a trimmed, non-empty text of at most ${PHIS_ADDON_EMAIL_PROOF_DESCRIPTION_MAX} characters`);
     }
     if (entry.mailLine !== undefined
-      && (!isText(entry.mailLine, PHIS_ADDON_EMAIL_PROOF_MAIL_LINE_MAX) || MAIL_LINE_REFUSED.test(entry.mailLine))) {
-      issues.push(`${at}.mailLine: must be a trimmed, non-empty line of at most ${PHIS_ADDON_EMAIL_PROOF_MAIL_LINE_MAX} characters with no line break, no address and no % placeholder`);
+      && (!isText(entry.mailLine, PHIS_ADDON_EMAIL_PROOF_MAIL_LINE_MAX) || MAIL_LINE_REFUSED.test(entry.mailLine)
+        || phisMailLineReadsAsLink(entry.mailLine))) {
+      issues.push(`${at}.mailLine: must be a trimmed, non-empty line of at most ${PHIS_ADDON_EMAIL_PROOF_MAIL_LINE_MAX} characters with no line break, no % placeholder and nothing a mail program reads as a link (://, www., @, a domain name, an IPv4 address or a mailto:, tel:, sms:, data: or javascript: scheme)`);
     }
   });
   return issues.length > 0 ? { emailProofs: [], issues } : { emailProofs: value as PhisAddonEmailProofDescriptor[], issues };

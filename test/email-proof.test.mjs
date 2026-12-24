@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   PHIS_ADDON_EMAIL_PROOFS_MAX,
   isPhisEmailProofError,
+  phisMailLineReadsAsLink,
   readPhisAddonEmailProofs,
 } from "../dist/email-proof.js";
 import { PHIS_CORE_CAPABILITIES } from "../dist/core.js";
@@ -48,6 +49,19 @@ test("the reader is strict", () => {
     assert.deepEqual(read.emailProofs, []);
   }
   assert.deepEqual(issuesOf([entry({ purpose: "a".repeat(64), description: "d".repeat(500), mailLine: "m".repeat(300) })]), []);
+});
+
+test("a mail line holds nothing that reads as a link", () => {
+  for (const line of ["Pay at evil.example/x", "Write to help@evil.example", "See WWW.x", "https://x", "Call tel:123",
+    "Go to 203.0.113.9 now", "Visit ｅvil．example", "See bücher.example"]) {
+    assert.equal(phisMailLineReadsAsLink(line), true, line);
+    assert.equal(issuesOf([entry({ mailLine: line })]).length, 1, line);
+  }
+  for (const line of ["You need it to finish your order.", "You'll need it, e.g. for the order no. 5.",
+    "Sie brauchen ihn z.B. für die Bestellung.", "注文を完了するために必要です。次へ"]) {
+    assert.equal(phisMailLineReadsAsLink(line), false, line);
+    assert.deepEqual(issuesOf([entry({ mailLine: line })]), [], line);
+  }
 });
 
 test("the manifest states purposes exactly with the capability", () => {
