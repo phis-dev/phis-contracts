@@ -52,3 +52,12 @@ export const PHIS_FORM_RELAY_HEADER = "x-phis-form-relay" as const;
  * web server files (`phis site config nginx|apache|caddy`), so both name it from here.
  */
 export const PHIS_SITE_READY_PATH = "/api/site/ready" as const;
+
+/** A member's token on `/api/site/*`; the Site process passes it on for a direct local caller only. */
+export const PHIS_MEMBER_TOKEN_HEADER = "x-phis-member-token" as const;
+
+/** Set by the transport host alone: the address that connected to it. Its presence makes Core demand a Site's key. */
+export const PHIS_TRANSPORT_ADDRESS_HEADER = "x-phis-transport-address" as const;
+
+/** The Site's key on a request it relays from outside (`/api/v1/hooks/*`): says who relays, never "from inside". */
+export const PHIS_RELAY_TOKEN_HEADER = "x-phis-relay-token" as const;

@@ -22,6 +22,10 @@ and change at different moments.
 @phis/contracts/catalog              the Module categories an Add-on declares, the UI groups by and a market filters on
 @phis/contracts/cms                  the CMS node identity both sides derive, and must derive alike
 @phis/contracts/media                the Asset vocabularies both sides store, filter on and judge
+@phis/contracts/module-media         the Media a package declares and what the import answers
+@phis/contracts/member-token         a member's token: scopes, format, views and error codes
+@phis/contracts/site-host            what Core, phis and phis-site agree on: build report, host files, the Module list
+@phis/contracts/site-transfer        the Site export file, its reader and the pure edits made to it
 @phis/contracts/http                 the request headers phis and the site UI must spell the same way
 @phis/contracts/locale               the locale this software is authored in
 @phis/contracts/logging              the structured log vocabulary a Site writes and phis reads back
@@ -49,6 +53,58 @@ and change at different moments.
 ```
 
 ## Unreleased
+
+Breaking: payments, taxes, `assets:v1 usage`, `cdn-publish:v1` and the Site transfer file change shape.
+
+- **Subscriptions that cannot be charged** (`/payments`): `PhisPaymentDunningPolicy.unavailableDays` (required,
+  0 to 30) is what Core adds to an open period's `graceEndsAt` when an attempt could not be made at all;
+  `PhisPaymentSubscriptionFlag.ChargeUnavailable`. On a `charge`, only `customer_action_required`,
+  `stored_method_unavailable` and `payment_declined` count as an attempt.
+- **`recover` is told `submittedAt`**, by payment and tax Providers alike;
+  `PHIS_PAYMENT_RECOVERY_ABSENCE_SECONDS` (600) is how old a command must be before its absence means it never
+  arrived.
+- **Disputes**: `PhisPaymentDisputeState`, `PhisPaymentProviderObservation.dispute?`, `PhisPaymentFlag.Disputed`
+  and `DisputeLost`, and a required `kind` (`PhisPaymentSettlementKind`) on every settlement record.
+- **Refunds**: `succeeded` may turn `failed` later; `PhisPaymentRefund` gains `succeededAt`, `replacesId` and
+  `idempotencyKey`, `refund` takes `replaces?`, and `listRefunds` lists a payment's refunds.
+- **Zero and unknown**: `captured` with `capturedMinor` "0" where a customer's code covered everything;
+  `receive` answers `ignored` for a payment Core does not have.
+- **`PhisPaymentDiscount.lines?`**: the lines a discount reduces.
+- **Taking a reversal back** (`/taxes`): `reinstate` and `PhisTaxTransaction.kind` `reinstatement`.
+- **`resumeUploadPlan`** takes `partNumbers?` (`/media-storage`): sign only these parts.
+- **`products:v1 search`** with `PhisProductSearchInput`, `PhisProductSearchResult` and
+  `PHIS_PRODUCT_SEARCH_MAX`, `_QUERY_MAX`, `_WORDS_MAX`. The module product outcome and row types moved here.
+- **Member tokens** (`/member-token`) and the headers `PHIS_MEMBER_TOKEN_HEADER`,
+  `PHIS_TRANSPORT_ADDRESS_HEADER` and `PHIS_RELAY_TOKEN_HEADER` (`/http`), with what the account's, the Admin's
+  and the token's own routes take, answer and refuse.
+- **The Site host** (`/site-host`): build report, module usage, host files, the Site's file names and Module list,
+  each with a strict reader.
+- **Site transfer** (`/site-transfer`) and **module media** (`/module-media`), moved here from Core so
+  `phis-site` can read them. A transfer file names its Module packages by `{ name, version }`, no longer by
+  `spec`; older files are refused. `pickPhisSiteTransferScopes` cuts a file down to named things;
+  a Module Page the Site has overridden is `pages:<area>@<module id>#<preset key>`. The bodies and answers of the
+  Site's export, import, revert and translation exchange routes are here too, and
+  `PHIS_SITE_IMPORT_PART_ROUTES` says which import route takes which part. An import plan prints the names
+  `pickPhisSiteTransferScopes` takes (`structure:<area>`, `pages:...`; before `area:` and `page:`), and `null` for
+  what has none. A content entry says `withdrawn: true` where the source's Publisher took the text off the live
+  Site (beside `published: false`, else left out), so the target keeps it off.
+- **Add-on requests** (`/addon`): `PhisSiteAddonRequestFlag`, `PhisSiteAddonRequestView`,
+  `PHIS_SITE_ADDON_REQUEST_NOTE_MAX`, `PhisSiteAddonRequestInput`; and running an Add-on's commands as oneself:
+  `PhisSiteAddonCommandView`, `PhisSiteAddonCommandInput`, `PhisSiteAddonCommandAnswer`.
+- **`assets:v1 usage().availableBytes`** (required for an implementation or test double): room for one more file
+  under the Space's quota and the operator's limit on the Site's whole media library, `null` where neither is
+  set. `quotaBytes - (bytes + reservedBytes)` is no longer that figure. `quota-exceeded` of `cdn-publish:v1`
+  also stands for the Site's limit.
+- **`cdn-publish:v1 withdraw`** (required for an implementation or test double): an Add-on withdraws a file it
+  published itself and Core deletes its bytes; the key stays taken.
+- **Invitations into a Company or Project** (`/levels`): `PhiTeamInvitation*`, `readPhiTeamInvitationInput` and
+  `PHI_TEAM_INVITATION_EMAIL_MAX` are now `PhiGroupInvitation*`, `readPhiGroupInvitationInput` and
+  `PHI_GROUP_INVITATION_EMAIL_MAX`; the shapes are unchanged and stand for every group whose members the Site
+  writes. Into a Company or Project, accepting makes a member at once and never an account.
+- An `internal` route is reached by any visitor through the Site and authorizes its caller itself; the comments
+  said otherwise. Nothing changes in behaviour.
+
+## 0.15.0
 
 Breaking, hence 0.15: a closed enum grows, and a setting without a default no longer blocks `ready`.
 
@@ -369,7 +425,8 @@ What it covers:
   call, under the Add-on's own authority with or without an actor, into a slot of its own row, at most
   `PHIS_ASSET_PUT_MAX_BYTES` and within the slot's and the Site's ceilings. The same bytes in the same slot
   of the same row answer with the file already there; the same bytes anywhere else in the Add-on's Space
-  are refused, as `finalize` refuses them.
+  are refused, as `finalize` refuses them. `usage` answers what the Add-on's files take up and, as
+  `availableBytes`, the room for one more: bytes only, without variants, subsets and staging copies.
 - **Signed downloads** -- `storage:v1` and `assets:v1` `signedDownloadUrl` answer a time-limited address
   (`PhisSignedDownload`, `PHIS_SIGNED_DOWNLOAD_MIN_SECONDS`..`PHIS_SIGNED_DOWNLOAD_MAX_SECONDS`) the Site's
   storage serves one private object from, so a gated download route checks the entitlement and redirects
@@ -382,14 +439,15 @@ What it covers:
   unless the caller asks for Private files (`PhisCdnQueryFlag.IncludePrivate`, declared in the manifest's
   `cdn`); a Private file has `requires` and no plain `url`, and `cdn-deliver:v1` mints its signed address
   (see 0.14.0).
-  `cdn-publish:v1` (`PhisCdnPublishCapabilityV1`, a grant of its own) puts a file in: `import` hands Core
+  `cdn-publish:v1` (`PhisCdnPublishCapabilityV1`, a grant of its own) puts a file in and takes the Add-on's own
+  back (`withdraw`, bytes included, for good): `import` hands Core
   an https address, a size and a SHA-256, and Core fetches, checks and uploads the bytes itself; `link`
   records the same fields without bytes moving; `put` stores bytes the Add-on generated itself (a signed
   manifest, a feed snapshot; at most `PHIS_CDN_PUT_MAX_BYTES`, 16 MiB, and the Site's largest object), Core
-  computing the SHA-256. All three are idempotent per key and SHA-256 and answer a
+  computing the SHA-256. These three are idempotent per key and SHA-256 and answer a
   refusal rather than throwing for what the caller could not know (`PhisCdnImportRefusalV1`, among them
   `name-not-yours`, `key-taken`, `host-not-allowed`, `too-large` past the Site's largest object and
-  `quota-exceeded` past its Space's quota). A key is `<name>/<version>/<file>`: name and file name hold
+  `quota-exceeded` past its Space's quota or the operator's limit on its media library). A key is `<name>/<version>/<file>`: name and file name hold
   `PHIS_CDN_KEY_SEGMENT_PATTERN` (a `~` anywhere but first), the version `PHIS_CDN_KEY_VERSION_PATTERN`
   (also a `:`, for an epoch), and no segment a `/`. The CDN page's routes answer the `PhisCdnAdmin*`,
   `PhisCdnUpload*`, `PhisCdnCheckReportV1` and `PhisCdnAdopt*` types.
@@ -528,7 +586,8 @@ answers them from the recording with `profileFeatures` and `chooseCollection`, t
 operations a hook may call; nothing reads a Provider's name.
 
 A subscription is collected in one of four modes (`PhisPaymentCollection`): `automatic` (Core charges
-the stored method, with a dunning policy), `payment-request` (Core asks the customer to pay each period
+the stored method, with a dunning policy -- an attempt that could not be made extends the grace by
+`unavailableDays` instead of counting), `payment-request` (Core asks the customer to pay each period
 on a checkout, `leadDays` before the paid one ends), `provider-managed` (the Provider runs the
 schedule; prepared in the contract, refused until built) and `invoice` (no Provider: staff start it, each
 period is asked for by an invoice of `billing:v1` due `dueDays` after issue, and settled by
@@ -557,7 +616,11 @@ partner id that is stable for the partner's life, never a Provider account id;
 `PhisPaymentPricingFeatureFlag.SplitsAmongPayees` says a Provider splits a payment among them, and the
 names `payouts:v1` and `partners:v1` are reserved for moving that money. Under `final` a reverse charge is
 stated as a discount with the reserved reference `reverse-charge`.
-`totals.instrumentCountry` is the card's issuing country, kept as tax evidence.
+`totals.instrumentCountry` is the card's issuing country, kept as tax evidence. A dispute is part of the
+Provider's observation (`dispute`) and shows as the flags `Disputed` and `DisputeLost`; what it moved is a
+settlement record of `kind` `dispute` or `dispute-returned`. A refund that succeeded may later turn `failed`;
+`refund` with `replaces` makes it good without a second tax reversal.
+
 See the normative [Payment contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS.md)
 and [Stripe/profile contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS_STRIPE.md).
 
@@ -627,7 +690,7 @@ functions only; verifying is the installer's. Also re-exported by `/addon`.
 
 A sale's tax through Core (`taxes:v1`, `PhisTaxesCapabilityV1`): `calculate` before the payment, `record`
 when a sale without a payment is binding (an invoice on account; a payment under `stated` is recorded by Core
-at capture), `reverse` for a credit note or a write-off, `validateTaxId` (`format` or `registry`), and
+at capture), `reverse` for a credit note or a write-off, `reinstate` to take a reversal back, `validateTaxId` (`format` or `registry`), and
 `coverage` of a rates profile's table per country and category. A consumer is granted named operations on
 named tax profiles (`PhisTaxProfileGrant`). A profile is Core's built-in rates engine
 (`PHIS_TAX_RATES_PROVIDER_KEY`: the operator's table, `PhisTaxRate`) or a tax service an Add-on supplies
@@ -708,7 +771,7 @@ labels an operator reads are label-set keys owned by the UI; this subpath holds 
 Beside the vocabulary sits the shape a Module package declares itself in, under `phis` in its
 `package.json`: which Modules it carries, each one's category, and the language their titles and
 descriptions are written in. Reading that from `package.json` means nobody has to execute a stranger's
-package to list it. The author writes it; `phis module` checks that the entries are present and well
+package to list it. The author writes it; `phis-site module` checks that the entries are present and well
 formed, and a package that declares nothing is refused at intake.
 
 ## `/media`
@@ -734,9 +797,19 @@ may state the size in the document head without fetching the picture; phis rende
 ## `/http`
 
 The request header names phis reads and the site UI writes: `PHIS_TOKEN_HEADER` (`x-phis-token`),
-`PHIS_SITE_KEY_HEADER`, `PHIS_AREA_HEADER`, `PHIS_REQUEST_PATH_HEADER`, `PHIS_REQUEST_SEARCH_HEADER` and
-`PHIS_FORM_RELAY_HEADER`.
+`PHIS_SITE_KEY_HEADER`, `PHIS_AREA_HEADER`, `PHIS_REQUEST_PATH_HEADER`, `PHIS_REQUEST_SEARCH_HEADER`,
+`PHIS_FORM_RELAY_HEADER`, `PHIS_MEMBER_TOKEN_HEADER`, `PHIS_TRANSPORT_ADDRESS_HEADER` and
+`PHIS_RELAY_TOKEN_HEADER`.
 A disagreement here is not a type error but a 403 or 400 at runtime.
+
+## `/member-token`, `/site-host`, `/site-transfer`, `/module-media`
+
+What the Site host's `phis-site` shares with Core, the operator's `phis` and `@phis/ui`. A member's token
+(`PhiMemberTokenScope` bits, `PHI_MEMBER_TOKEN_PATTERN`) narrows what a member may do and never widens it.
+`/site-host` holds the build report a host sends, the host files root writes and the Module list in a Site's
+tree; its readers throw on an unknown property or a wrong type. `/site-transfer` is the Site export file
+(`readPhisSiteTransferFile`), the plan Core answers for an import and the pure edits made to a file; it needs
+Node. `/module-media` is what a package declares under `phis.media` and what the import answers.
 
 ## `/locale`
 
@@ -791,8 +864,8 @@ conditions that ask for them (`PhisLevelCondition`, `PhisLevelRequirement`, `rea
 `readPhisAddonAreaAccess`, `meetsPhisLevelRequirement`, `validatePhisAddonManifestAccess`), and the shapes
 of Core's grant routes: a person's own grant (`PhiLadderGrant`), what a Team carries (`PhiTeamGrants`:
 Core roles, ladders up to Editor, duties with a minimum Team level; `phiTeamLadderStanding`,
-`combinePhiLadderStandings`), where a standing comes from (`PhiUserStanding`), and Team invitations
-(`PhiTeamInvitationInput`, always answered `{ status: "sent" }`; acceptance and the join request a
+`combinePhiLadderStandings`), where a standing comes from (`PhiUserStanding`), and invitations into a group
+(`PhiGroupInvitationInput`, always answered `{ status: "sent" }`; acceptance, and for a Team the join request a
 non-Staff account becomes).
 
 ## `/user-state`
@@ -853,6 +926,8 @@ sentence cannot be written down, it does not go in here.
 - `/media`, `/http`, `/logging`, `/site-groups`, `/server-capabilities`: only what crosses the wire as a
   value and is judged on the other side. A copy is a contract when disagreeing about it changes what a
   request returns.
+- `/member-token`, `/site-host`, `/site-transfer`, `/module-media`: only what crosses between two programs as a
+  request, an answer or a file, and the pure rules both must apply to it.
 - `/levels`: only what phis, `@phis/ui` and an Add-on must read alike about ladders -- the conditions a
   manifest declares, the grants Core's routes take and the standing they answer.
 - `/user-state`: only the shapes and the key grammar both ends check a write against. What a Module keeps

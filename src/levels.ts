@@ -470,8 +470,9 @@ export function meetsPhisLevelRequirement(
 /**
  * Reads the Area and requirement of a route or a command and reports every violation under `where`.
  *
- * - `auth` `internal` or `operator` (a route only): no Area and no requirement -- nobody of the Site is
- *   acting, so there is nothing to ask;
+ * - `auth` `internal` or `operator` (a route only): no Area and no requirement -- Core resolves no user of
+ *   the Site there, so it has nobody to ask it of. An `internal` route is reached by any visitor through the
+ *   Site and authorizes its caller itself;
  * - otherwise (`site-user` routes and every command) the Area is required and must be one the registry
  *   names (`PHI_CMS_AREAS`);
  * - an Area for the public or for customers (`public`, `app`) takes no requirement: customers hold no
@@ -990,38 +991,49 @@ export type PhiUserStanding = {
 };
 
 /* ------------------------------------------------------------------------------------------------ */
-/* Team invitations                                                                                 */
+/* Group invitations                                                                                */
 /* ------------------------------------------------------------------------------------------------ */
 
 /**
- * A Team's Manager (or the Admin) invites somebody by e-mail address, at a level up to Editor.
+ * Somebody is invited into a group of any kind (`PhiSiteGroupKind`) by e-mail address, at a level up to Editor.
+ *
+ * Into a Team the Team's Manager and the Admin invite; into a Company or a Project its Manager, Maintainer
+ * and Admin, and whoever meets the `groupWriter.requires` of the Add-on the group belongs to. Only a group
+ * whose members the Site writes takes invitations (`PhisAddonGroupWriterDescriptor.members`).
  *
  * The answer is always `{ status: "sent" }`, whether the address belongs to an account or not: accounts
- * are the installation's, not the Site's, and any other answer would tell the inviter who has one. An
- * address without an account gets an account on acceptance, made Staff and put into the Team. An existing
- * account accepts; if it is not Staff, its acceptance becomes a request to the Site's Maintainer and Admin
- * (`PhiTeamJoinRequest`), never a membership by itself -- a Team Manager admits Staff accounts only.
+ * are the installation's, not the Site's, and any other answer would tell the inviter who has one.
+ *
+ * What accepting does depends on the kind. **Team:** an address without an account gets one, made Staff and
+ * put into the Team. An existing account accepts; if it is not Staff, its acceptance becomes a request to the
+ * Site's Maintainer and Admin (`PhiTeamJoinRequest`), never a membership by itself -- a Team Manager admits
+ * Staff accounts only. **Company or Project:** the account with the address is a member at once. Accepting
+ * makes no account and no membership of the Site: somebody without them registers first, and the invitation
+ * stays open meanwhile.
  */
-export type PhiTeamInvitationInput = {
+export type PhiGroupInvitationInput = {
   groupId: number;
   email: string;
   level: PhiGroupMembershipFlagValue;
 };
 
-export type PhiTeamInvitationAnswer = { status: "sent" };
+export type PhiGroupInvitationAnswer = { status: "sent" };
 
 /** Accepting, from the link in the invitation; the page is the site UI's, reached through its catch-all. */
-export type PhiTeamInvitationAcceptInput = { token: string };
+export type PhiGroupInvitationAcceptInput = { token: string };
 
 /**
- * `joined`: the person is in the Team now (a new account made Staff, or an existing Staff account).
- * `requested`: an existing account that is not Staff; the Site's Maintainer or Admin decides.
+ * `joined`: the person is in the group now (for a Team a new account made Staff, or an existing Staff account).
+ * `requested`: a Team only, and an existing account that is not Staff; the Site's Maintainer or Admin decides.
  */
-export type PhiTeamInvitationAcceptAnswer =
+export type PhiGroupInvitationAcceptAnswer =
   | { outcome: "joined"; groupId: number }
   | { outcome: "requested" };
 
-/** An acceptance waiting for the Site's Maintainer or Admin: make the account Staff and admit it, or not. */
+/**
+ * A Team's invitation accepted and waiting for the Site's Maintainer or Admin: make the account Staff and
+ * admit it, or not.
+ */
 export type PhiTeamJoinRequest = {
   id: number;
   groupId: number;
@@ -1037,10 +1049,10 @@ export type PhiTeamJoinRequest = {
 export type PhiTeamJoinRequestDecision = { decision: "approve" | "decline" };
 
 /** The longest e-mail address an invitation takes. */
-export const PHI_TEAM_INVITATION_EMAIL_MAX = 254;
+export const PHI_GROUP_INVITATION_EMAIL_MAX = 254;
 
 /** Reads an invitation as the route is handed it: a group id, an address, and a level Member to Editor. */
-export function readPhiTeamInvitationInput(value: unknown): { input: PhiTeamInvitationInput | null; issues: string[] } {
+export function readPhiGroupInvitationInput(value: unknown): { input: PhiGroupInvitationInput | null; issues: string[] } {
   const issues: string[] = [];
   if (!isPlainRecord(value)) return { input: null, issues: ["invitation: must be { groupId, email, level }"] };
   const unknownField = Object.keys(value).find((name) => !["groupId", "email", "level"].includes(name));
@@ -1048,7 +1060,7 @@ export function readPhiTeamInvitationInput(value: unknown): { input: PhiTeamInvi
   const groupId = value.groupId;
   if (typeof groupId !== "number" || !Number.isSafeInteger(groupId) || groupId <= 0) issues.push("invitation.groupId: must be a group id");
   const email = typeof value.email === "string" ? value.email.trim() : "";
-  if (!email || email.length > PHI_TEAM_INVITATION_EMAIL_MAX || !/^[^\s@]+@[^\s@]+$/u.test(email)) {
+  if (!email || email.length > PHI_GROUP_INVITATION_EMAIL_MAX || !/^[^\s@]+@[^\s@]+$/u.test(email)) {
     issues.push("invitation.email: must be an e-mail address");
   }
   const level = readPhiGroupMembershipLevel(value.level);

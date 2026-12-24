@@ -388,6 +388,28 @@ export type PhisProductListInput = {
   locale?: string | null;
 };
 
+/** The most ids a search takes and answers. */
+export const PHIS_PRODUCT_SEARCH_MAX = 1000;
+export const PHIS_PRODUCT_SEARCH_QUERY_MAX = 100;
+export const PHIS_PRODUCT_SEARCH_WORDS_MAX = 8;
+
+export type PhisProductSearchInput = {
+  /** 1 to `PHIS_PRODUCT_SEARCH_QUERY_MAX` characters, at most `PHIS_PRODUCT_SEARCH_WORDS_MAX` words. */
+  query: string;
+  /** Only among these, at most `PHIS_PRODUCT_SEARCH_MAX`. Absent: every active product of the Site. */
+  ids?: readonly PhisProductId[];
+  /** As `PhisProductListInput.locale`. */
+  locale?: string | null;
+  /** At most, and absent: `PHIS_PRODUCT_SEARCH_MAX`. */
+  limit?: number;
+};
+
+/**
+ * `limited`: `ids` may not be all that matches -- more matched than `ids` holds, or Core stopped looking before
+ * every product's text in the asked language was at hand. Narrow the query, or ask again later.
+ */
+export type PhisProductSearchResult = { readonly ids: readonly PhisProductId[]; readonly limited: boolean };
+
 /**
  * Why `products:v1` refused a call (`PhisProductError.code`), in the vocabulary of `PhisEntitlementErrorCode`:
  *
@@ -439,6 +461,12 @@ export function isPhisProductError(error: unknown): error is PhisProductError {
  */
 export type PhisProductsCapabilityV1 = {
   list(input?: PhisProductListInput): Promise<{ products: readonly PhisProduct[]; nextCursor: string | null }>;
+  /**
+   * The active products whose title or summary holds every word of `query`, best first: title before summary,
+   * then Core's order. Looks in the texts as `locale` reads them and in the source texts; case and accents do
+   * not count. A malformed input is refused (`invalid_input`).
+   */
+  search(input: PhisProductSearchInput): Promise<PhisProductSearchResult>;
   /** One product; `locale` as `PhisProductListInput.locale`. */
   get(input: { id: PhisProductId; locale?: string | null }): Promise<PhisProduct | null>;
   /**
@@ -536,13 +564,14 @@ const PHIS_SITE_PACKAGE_NAME_PART_PATTERN = /^[a-z][a-z0-9-]*$/;
  *
  * What `@phis/products`' `product.add` takes, and nothing else: a Site package proposes products the Site
  * then owns, so it can say what a person on the Products page could say. Core makes each one once per Site
- * (`phis module products sync`), keyed by the package and this key, and never again: a product the Site
+ * (`phis-site module products sync`), keyed by the package and this key, and never again: a product the Site
  * already had under the key, or changed or removed since, is left as it is. Title, summary and description
  * are in the package's `phis.sourceLocale` (`PhisModulePackageDeclaration`, null meaning `en`), which the
  * reader states on every proposal as `sourceLocale` and Core hands on to `product.add`.
  *
  * Core takes them when a Site Admin activates the package in the Builder (publishes an Area's Module
- * selection that holds one of its Modules), as that admin, and with `phis module products sync --as`.
+ * selection that holds one of its Modules), as that admin; `phis-site area modules --publish` does so as
+ * the member whose token it uses.
  */
 export type PhisSitePackageProductProposal = {
   /** The package's own name for it, unique in the package; the product's key is derived from it (`phisSitePackageProductKey`). */
@@ -772,3 +801,68 @@ export function readPhisSitePackageProductProposal(
     issues.push(`${packageName}: ${where}: ${message}`));
   return { proposal: issues.length > 0 ? null : proposal, issues };
 }
+
+/*
+ * What Core and the Site's CLI say to each other about proposed products (`phis-site module products`).
+ */
+
+/**
+ * The bits of `site_module_products.flags`.
+ *
+ * `Found`: the Site had a product under the derived key already when the proposal was first taken, so
+ * Core made nothing and left that product as it was.
+ */
+export const PhisSiteModuleProductFlag = {
+  Found: 1 << 0,
+} as const;
+
+/**
+ * What one proposal came to.
+ *
+ * - `created`: `@phis/products` made the product now.
+ * - `found`: the Site had a product under the key already; it is recorded as taken and left alone.
+ * - `taken`: recorded before; nothing is asked or changed, whatever became of the product since.
+ * - `waiting`: not taken yet, and nothing is wrong with it -- it waits for a Site Admin to activate the
+ *   package in the Builder (`activation`), `@phis/products` is not on for the Site, or a picture the
+ *   proposal names has not been imported (`phis-site module media sync`). The next attempt asks again.
+ * - `refused`: `@phis/products` said no (a person without its `editor` role, Core's refusal); not recorded,
+ *   so the next sync asks again.
+ */
+export type PhisModuleProductStatus = "created" | "found" | "taken" | "waiting" | "refused";
+
+export type PhisModuleProductOutcome = {
+  packageName: string;
+  key: string;
+  status: PhisModuleProductStatus;
+  /** The product's key under `@phis/products`; the product is `@phis/products:<productKey>`. */
+  productKey: string;
+  /** For `waiting` and `refused`: a word to sort by. */
+  reason?: string;
+  /** A sentence for the operator. */
+  detail?: string;
+};
+
+/** One recorded proposal, as `GET /api/v1/module-products` answers it. */
+export type PhisModuleProductRow = {
+  packageName: string;
+  key: string;
+  productKey: string;
+  /** `PhisSiteModuleProductFlag`. */
+  flags: number;
+  createdAt: string;
+};
+
+/** One proposal Core keeps as the CLI last handed it over, and why the last attempt left it waiting. */
+export type PhisModuleProductProposalRow = {
+  packageName: string;
+  key: string;
+  /** Null before any attempt in the Builder, and once a changed proposal was handed over. */
+  waitingReason: string | null;
+  waitingDetail: string | null;
+};
+
+export type PhisModuleProductMapping = {
+  rows: PhisModuleProductRow[];
+  /** What Core keeps of the packages' proposals (DB.md `site_module_product_proposals`). */
+  proposals: PhisModuleProductProposalRow[];
+};

@@ -1,6 +1,6 @@
 {
   "name": "@phis/contracts",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "license": "Apache-2.0",
   "type": "module",
   "publishConfig": {
@@ -190,6 +190,26 @@
       "types": "./dist/layout.d.ts",
       "import": "./dist/layout.js",
       "default": "./dist/layout.js"
+    },
+    "./member-token": {
+      "types": "./dist/member-token.d.ts",
+      "import": "./dist/member-token.js",
+      "default": "./dist/member-token.js"
+    },
+    "./site-host": {
+      "types": "./dist/site-host.d.ts",
+      "import": "./dist/site-host.js",
+      "default": "./dist/site-host.js"
+    },
+    "./site-transfer": {
+      "types": "./dist/site-transfer.d.ts",
+      "import": "./dist/site-transfer.js",
+      "default": "./dist/site-transfer.js"
+    },
+    "./module-media": {
+      "types": "./dist/module-media.d.ts",
+      "import": "./dist/module-media.js",
+      "default": "./dist/module-media.js"
     },
     "./timeline": {
       "types": "./dist/timeline.d.ts",

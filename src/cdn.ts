@@ -13,7 +13,8 @@
  * origin holds, and of a type the CDN serves (`PhisCdnPublishCapabilityV1`). An Add-on never streams a
  * release onto the public host, because a package that could would be a package that could plant one. The
  * one exception is small and generated: `put` takes bytes the Add-on made itself -- a signed JSON
- * manifest -- up to `PHIS_CDN_PUT_MAX_BYTES`, under the same names, types and keys.
+ * manifest -- up to `PHIS_CDN_PUT_MAX_BYTES`, under the same names, types and keys. What it published it may
+ * also take back (`withdraw`), and nothing else.
  *
  * A file may be Private (`PhisCdnFileFlag.Private`): bytes in a separate private bucket, no plain address,
  * and `requires` -- the products one of which a person must hold. Core decides the entitlement and mints a
@@ -337,7 +338,8 @@ export type PhisCdnImportRequestV1 = {
  * - `content-type-refused`: a type the CDN does not serve.
  * - `too-large`: larger than one object the Site's Media settings allow (`max_object_bytes`).
  * - `quota-exceeded`: storing it would pass the quota of the Site's Space, which copied CDN files count
- *   in. No quota, no such refusal.
+ *   in, or the operator's limit on the Site's whole media library; `message` says which. Where neither is
+ *   set there is no such refusal.
  * - `size-mismatch`, `checksum-mismatch`: the source delivered other bytes than it stated.
  * - `source-failed`: the source did not deliver -- an HTTP status, a timeout, DNS, too many redirects.
  * - `storage-failed`: the CDN's storage did not take it.
@@ -473,9 +475,9 @@ export type PhisCdnPutRequestV1 = {
  * Why Core did not publish the bytes of a `put`: those of an import that apply where nothing is fetched.
  *
  * `too-large`: more than `PHIS_CDN_PUT_MAX_BYTES`, or more than one object the Site's Media settings allow
- * (`max_object_bytes`), whichever is less. `quota-exceeded`: the bytes count in the Site Space as an
- * import's do. `key-taken`: the key holds other bytes (another SHA-256), or was published and withdrawn --
- * a key is written once, so a new snapshot is a new version.
+ * (`max_object_bytes`), whichever is less. `quota-exceeded`: the bytes count in the Site Space and in the
+ * Site's media limit as an import's do. `key-taken`: the key holds other bytes (another SHA-256), or was
+ * published and withdrawn -- a key is written once, so a new snapshot is a new version.
  */
 export type PhisCdnPutRefusalV1 = Extract<
   PhisCdnImportRefusalV1,
@@ -498,12 +500,46 @@ export type PhisCdnPutResultV1 =
   | { ok: false; refusal: PhisCdnPutRefusalV1; message: string };
 
 /**
+ * One file an Add-on asks Core to withdraw (`PhisCdnPublishCapabilityV1.withdraw`). A `key` that is not a
+ * string is a fault of the caller and throws; any other that names no file of the Site is `not-found`.
+ */
+export type PhisCdnWithdrawRequestV1 = {
+  /** `<name>/<version>/<file>`, as `PhisCdnFileV1.key`. */
+  key: string;
+};
+
+/**
+ * Why Core did not withdraw a file.
+ *
+ * - `not-configured`: the Site has no CDN.
+ * - `not-found`: the Site's catalogue holds no such key, offered or not. An import still running is not in it yet.
+ * - `not-yours`: the file has another origin -- the operator's, a Maintainer's upload, another Add-on's. Also a
+ *   file of the caller's that the operator withdrew and kept: what becomes of it is then the operator's to say.
+ * - `storage-failed`: the CDN's storage did not remove the bytes, or its bucket is not attached any more. The
+ *   file is withdrawn all the same; asking again removes the bytes.
+ *
+ * There is no refusal for a file something still refers to. Core keeps no record of who names a key -- a
+ * release of this Add-on, a page's link, another Add-on's row -- so it cannot tell, and the caller makes
+ * sure first.
+ */
+export type PhisCdnWithdrawRefusalV1 = "not-configured" | "not-found" | "not-yours" | "storage-failed";
+
+/**
+ * What a withdraw answers. `already`: the file was withdrawn and its bytes gone before this call, by whomever,
+ * and nothing changed -- what makes a call safe to repeat.
+ */
+export type PhisCdnWithdrawResultV1 =
+  | { ok: true; already: boolean }
+  | { ok: false; refusal: PhisCdnWithdrawRefusalV1; message: string };
+
+/**
  * `@phis/server/cdn-publish:v1`: putting a file into the Site's CDN catalogue -- from an address, as a
- * link, or from bytes the Add-on generated (`put`).
+ * link, or from bytes the Add-on generated (`put`) -- and withdrawing what the Add-on put there.
  *
  * Bound to the Site and to the calling Add-on, which becomes the file's origin. A job, a route or a
- * command gets it; an unverified hook does not. There is no withdraw and no delete: a file an Add-on
- * published is withdrawn on the Site's CDN page or with `phis cdn withdraw`.
+ * command gets it; an unverified hook does not. Withdrawing needs no grant beyond this one, because it reaches
+ * the Add-on's own files alone: those of another origin are withdrawn on the Site's CDN page or with
+ * `phis cdn withdraw`.
  */
 export type PhisCdnPublishCapabilityV1 = {
   /**
@@ -529,6 +565,18 @@ export type PhisCdnPublishCapabilityV1 = {
    * written twice, so what changes -- the next manifest -- goes under a new version.
    */
   put(request: PhisCdnPutRequestV1): Promise<PhisCdnPutResultV1>;
+  /**
+   * Withdraws one file this Add-on imported, linked or put, public or Private, and deletes its bytes, before it
+   * resolves: what `phis cdn withdraw --delete` does. The file is no longer listed, reads as null and gets no
+   * minted address; a copy's bytes leave the bucket and stop counting in the Site Space, a link had none.
+   *
+   * For good. The key stays taken (`key-taken` for any later import, link or put of it, the same bytes
+   * included), and nothing brings the file back. A cache in front of the CDN may serve a copy until it expires.
+   *
+   * One file a call, as every method here: each has an answer of its own, and a caller that goes through a
+   * list repeats it safely after an interruption (`already`).
+   */
+  withdraw(request: PhisCdnWithdrawRequestV1): Promise<PhisCdnWithdrawResultV1>;
 };
 
 /**

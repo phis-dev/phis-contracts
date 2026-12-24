@@ -226,6 +226,12 @@ export type PhiMediaUploadResumeInput = {
   expiresAt: string;
   /** One digest per part, in part order, as lowercase hex. The same bargain as on a fresh plan. */
   partChecksums?: readonly string[];
+  /**
+   * The parts to sign, one-based: `plan.parts` answers those of them the storage does not hold yet, in part
+   * order. `[]` signs nothing and asks only what is held. Absent: every part still missing. `uploaded` lists all
+   * held parts either way. Core relays one part at a time, and signing the rest each time is work nobody uses.
+   */
+  partNumbers?: readonly number[];
 };
 
 /**
@@ -236,7 +242,7 @@ export type PhiMediaUploadResumeInput = {
  * them, and the Client that had them is the thing that went away.
  */
 export type PhiMediaUploadResumption = {
-  /** Addresses for the parts the storage does not hold yet. Empty where the body is complete. */
+  /** Addresses for the asked parts (`partNumbers`) the storage does not hold yet. Empty where none is left to sign. */
   plan: Extract<PhiMediaUploadPlan, { kind: "multipart-put" }>;
   /** The parts it does hold, in part order. */
   uploaded: readonly {

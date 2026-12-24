@@ -161,3 +161,11 @@ test("the removed-author flags have the bits the schema comments name", () => {
   assert.equal(PhisThreadMessageFlag.AuthorRemoved, 64);
   assert.equal(PhisSupportTicketEventFlag.ActorRemoved, 1);
 });
+
+test("0.18 adds its bits where the design names them", () => {
+  assert.equal(payments.PhisPaymentFlag.Disputed, 2);
+  assert.equal(payments.PhisPaymentFlag.DisputeLost, 4);
+  assert.equal(payments.PhisPaymentSubscriptionFlag.ChargeUnavailable, 8);
+  assert.equal(payments.PHIS_PAYMENT_RECOVERY_ABSENCE_SECONDS, 600);
+  assert.equal(products.PhisSiteModuleProductFlag.Found, 1);
+});

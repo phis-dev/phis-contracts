@@ -400,9 +400,9 @@ test("a personal grant carries a level of at least Member and declared duties", 
 });
 
 test("an invitation names a group, an address and a level up to Editor", () => {
-  assert.deepEqual(levels.readPhiTeamInvitationInput({ groupId: 3, email: " ann@example.org ", level: L.Author }).input, { groupId: 3, email: "ann@example.org", level: L.Author });
-  assert.match(levels.readPhiTeamInvitationInput({ groupId: 3, email: "ann", level: 1 }).issues[0], /email/u);
-  assert.match(levels.readPhiTeamInvitationInput({ groupId: 3, email: "ann@example.org", level: L.Manager }).issues[0], /level/u);
+  assert.deepEqual(levels.readPhiGroupInvitationInput({ groupId: 3, email: " ann@example.org ", level: L.Author }).input, { groupId: 3, email: "ann@example.org", level: L.Author });
+  assert.match(levels.readPhiGroupInvitationInput({ groupId: 3, email: "ann", level: 1 }).issues[0], /email/u);
+  assert.match(levels.readPhiGroupInvitationInput({ groupId: 3, email: "ann@example.org", level: L.Manager }).issues[0], /level/u);
 });
 
 /* ---------------------------------------------------------------------------------------------- */

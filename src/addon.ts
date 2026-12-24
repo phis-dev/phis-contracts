@@ -62,7 +62,10 @@ export function readPhisAddonName(value: unknown, where = "name"): { name: strin
 /**
  * Who reaches a route at all, before any level is asked.
  *
- * `internal`: the Site's own door (`/api/addons`), with nobody signed in behind it -- a guest buying.
+ * `internal`: the request carries the Site's own transport key, which authenticates the Site and not the
+ * caller. The Site relays what a browser sends to `/api/addons` with that key, so any visitor, signed in or
+ * not, reaches such a route -- a guest checkout, a download or update feed -- and Core resolves no user: the
+ * route authorizes the caller itself. It is no private road. `siteScoped` must be `true`.
  * `site-user`: a person signed in to the Site; the route names its Area and what it asks of them.
  * `operator`: the installation's operator. There is no `site-admin` any more: a route only the Site's
  * Admin used is a `site-user` route in a staff Area asking for Manager, which the Admin holds on every
@@ -91,7 +94,8 @@ export type PhisAddonHttpMethod =
  * serves pages in two staff Areas names `intra`, which admits everybody `accounting` admits.
  *
  * Finer rules -- a row's state, an amount, a second duty -- are the handler's, through `levels:v1`.
- * `internal` and `operator` routes have no Area and ask nothing: nobody of the Site is acting.
+ * `internal` and `operator` routes have no Area and Core asks nothing of the caller: it resolves no user of
+ * the Site there. On an `internal` route that caller may be any visitor, and authorizing them is the handler's.
  */
 export type PhisAddonRouteAccess =
   | { auth: "internal" | "operator"; area?: never; requires?: never }
@@ -753,7 +757,9 @@ export type PhisAddonGroupWriterDescriptor = {
    *
    * `"addon"` (absent means it, as before): the Add-on, through `groups:v1` `addMember`/`removeMember`.
    * `"site"`: the Site's group administration, as for Core's own groups and for the groups the manifest
-   * declares -- Maintainer and Admin, the group's own Manager, and whoever meets `requires` above. The Add-on
+   * declares -- Maintainer and Admin add people directly; the group's own Manager and whoever meets
+   * `requires` above invite them by e-mail address (`PhiGroupInvitationInput` in `/levels`), and change or end
+   * the membership of those who are in. The Add-on
    * then keeps `create` and `retire` but no longer chooses the people: `addMember` and `removeMember`
    * refuse, so one membership has one writer (owner, 2026-12-13).
    *
@@ -774,8 +780,9 @@ export const PHIS_ADDON_GROUP_MEMBER_WRITERS = ["addon", "site"] as const;
  * the writer of `groups:v1` refuses a declared group. What it can do is say which ones it needs, and Core
  * creates them per Site when the Site asks for the Add-on. Who is in them stays with whoever administers
  * the Site, which is the point: a package should not be able to hand out standing. The Site's group
- * administration fills them as it fills Core's own groups -- Maintainer and Admin, the group's Manager, and
- * where the manifest declares a `groupWriter`, whoever meets its `requires` (owner, 2026-12-13).
+ * administration fills them as it fills Core's own groups -- Maintainer and Admin directly, the group's Manager
+ * and, where the manifest declares a `groupWriter`, whoever meets its `requires` by invitation
+ * (owner, 2026-12-13 and 2026-12-22).
  *
  * The group carries this Add-on's id as its provider, and Core already filters group claims against the
  * available providers -- so an Add-on's group stops granting anything the moment the Add-on is gone,
@@ -1249,10 +1256,12 @@ export type PhisAddonRequestContext = {
   locale: string | null;
   /**
    * The client of this request as Core verified it, limited to what the manifest asked for (`requestContext`):
-   * address, User-Agent, platform, languages, plus flags. `null` where Core verified no client address (a command, an internal or
-   * operator call, `TRUST_PROXY=0`, a chain shorter than the hops claimed): the headers are then not known to
-   * be a visitor's -- a Site rendering a page calls Core with its own User-Agent. Present on routes and hooks
-   * alike. The headers that speak of the client are removed from `headers`; this is the way to them.
+   * address, User-Agent, platform, languages, plus flags. The verified address alone decides, never the
+   * route's `auth`: an `internal` route a visitor reaches through the Site has their client. `null` where Core
+   * verified none -- a command, `TRUST_PROXY=0`, a chain shorter than the hops claimed, a Site rendering a page,
+   * which calls Core with its own User-Agent and no forwarding header -- because the headers are then not known
+   * to be a visitor's. Present on routes and hooks alike; a hook a provider's server delivers directly carries
+   * that server's data. The headers that speak of the client are removed from `headers`; this is the way to them.
    * Looked up per request, never stored by Core.
    */
   client: PhisAddonClient | null;
@@ -1419,3 +1428,88 @@ export function readPhisAddonCdnDescriptor(
   }
   return issues.length > 0 ? { cdn: undefined, issues } : { cdn: value as PhisAddonCdnDescriptor, issues };
 }
+
+/*
+ * A Site Admin asking the operator for an Add-on (`/api/site/admin/addon-requests`).
+ */
+
+/** Bits of `phis.site_addon_requests.flags`; none set: open. */
+export const PhisSiteAddonRequestFlag = { Fulfilled: 1 << 0, Declined: 1 << 1, Withdrawn: 1 << 2 } as const;
+
+export const PHIS_SITE_ADDON_REQUEST_NOTE_MAX = 500;
+
+export type PhisSiteAddonRequestView = {
+  id: string;
+  addonId: string;
+  /** `null` where the Add-on is not installed, so nothing names it yet. */
+  name: string | null;
+  note: string;
+  answer: string | null;
+  requestedBy: { userId: number; name: string } | null;
+  createdAt: string;
+  closedAt: string | null;
+  /** `PhisSiteAddonRequestFlag`. */
+  flags: number;
+};
+
+/** What `GET /api/site/admin/addon-requests` answers. */
+export type PhisSiteAddonRequestListAnswer = { requests: readonly PhisSiteAddonRequestView[] };
+
+/** What `POST /api/site/admin/addon-requests` takes; it answers the `PhisSiteAddonRequestView` it made. */
+export type PhisSiteAddonRequestInput = {
+  /** Need not be installed. */
+  addonId: string;
+  /** At most `PHIS_SITE_ADDON_REQUEST_NOTE_MAX` characters. */
+  note?: string;
+};
+
+/** The `code` of a refused request or withdrawal. */
+export type PhisSiteAddonRequestErrorCode =
+  /** 409: an open request for the Add-on stands. */
+  | "already_requested"
+  /** 409: the Site has the Add-on. */
+  | "already_enabled"
+  /** 409, withdrawing: it is answered or withdrawn already. */
+  | "closed"
+  /** 429: the Site holds as many open requests as it may; one has to be withdrawn first. */
+  | "too_many_open"
+  /** 429: the Site made as many requests within a day as it may. */
+  | "too_many_today";
+
+/*
+ * Running an Add-on's commands as oneself (`/api/site/addons/{scope}/{name}/commands`).
+ */
+
+/** One command as the person asking sees it. */
+export type PhisSiteAddonCommandView = Pick<PhisAddonCommandDescriptor, "id" | "description" | "input" | "area"> & {
+  /** Whether this person enters its Area and holds what it requires. */
+  permitted: boolean;
+};
+
+/** What `GET .../commands` answers. */
+export type PhisSiteAddonCommandListAnswer = { commands: readonly PhisSiteAddonCommandView[] };
+
+/** What `POST .../commands/{commandId}` takes, at most 1 MiB; `null` for a command that takes none. */
+export type PhisSiteAddonCommandInput = { input: unknown };
+
+/**
+ * What a command that ran answers: 200, or 422 where the Add-on refused the input (`ok: false`). `actor` is the
+ * person it ran as.
+ */
+export type PhisSiteAddonCommandAnswer = {
+  addonId: string;
+  commandId: string;
+  siteKey: string;
+  actor: { id: number; email: string };
+  runId: string;
+} & (
+  | { ok: true; result: unknown }
+  | { ok: false; error: string }
+);
+
+/** The `code` of a 409: why the command did not run for this person. A 409 without one is not about the person. */
+export type PhisSiteAddonCommandErrorCode =
+  /** They do not enter the command's Area. */
+  | "area_not_entered"
+  /** They lack the level or duty it requires. */
+  | "requires_not_held";

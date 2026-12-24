@@ -200,21 +200,33 @@ export type PhisAssetsCapabilityV1 = {
    * upload, and a vendor who can see they are at their limit does not report it as a fault.
    *
    * The two figures are separate because both are spent. `bytes` is what is stored; `reservedBytes` is
-   * held for uploads in flight and is as unavailable as stored bytes until they finish or lapse. Room
-   * for one more file is `quotaBytes - (bytes + reservedBytes)`, which is the comparison `begin` makes.
+   * held for uploads in flight and is as unavailable as stored bytes until they finish or lapse.
    *
    * `quotaBytes` is the effective ceiling after inheritance -- the Space's own override where there is
    * one, the Site's default for Add-on Spaces otherwise -- so it is the figure that will actually be
    * applied and not a raw column. `null` means no ceiling. An explicit `0` is a revocation, not an
    * absence.
    *
-   * No object count, unlike `storage:v1`. Core keeps a running total of bytes and none of files, and
-   * counting them on demand would be the unbounded read the ceiling exists to prevent.
+   * `availableBytes` is the room for one more file now, and the figure to compare a file's size with. Two
+   * ceilings hold: this Space's (`quotaBytes`) and the operator's limit on the Site's whole media library,
+   * which every Space of the Site and the copied CDN files share. It is the smaller of what the two leave --
+   * each ceiling less what is stored and held for uploads under it -- in whole bytes and never negative:
+   * `0` where either is used up, or was lowered below what is stored. Where only one ceiling is set it is
+   * what that one leaves, so it can be a number while `quotaBytes` is `null`. `null` means that neither is
+   * set: no limit on the total, never "unknown". It says nothing of the size of a single file (the slot's `maxBytes`,
+   * the Site's object ceiling and, for `put`, `PHIS_ASSET_PUT_MAX_BYTES` hold beside it), and it reserves
+   * nothing: another Space's upload may take the room before `begin` does.
+   *
+   * Bytes only, no object count, unlike `storage:v1`. Core keeps a running total of bytes per Space and none
+   * of files, and counting them on demand would be the unbounded read the ceiling exists to prevent. The bytes
+   * are the files' own: image variants, font subsets and staging copies take disk space beyond them and
+   * count against neither ceiling.
    */
   usage(): Promise<{
     bytes: number;
     reservedBytes: number;
     quotaBytes: number | null;
+    availableBytes: number | null;
   }>;
 };
 

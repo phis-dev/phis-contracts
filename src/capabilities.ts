@@ -165,7 +165,8 @@ export type PhisAddonCapabilities = {
   cdn?: PhisCdnCapabilityV1;
   /**
    * Putting a file into the Site's CDN catalogue from an address Core fetches itself, as a link, or from
-   * small bytes it generated (`put`), with this Add-on as the file's origin. Present only where the manifest requires
+   * small bytes it generated (`put`), with this Add-on as the file's origin, and
+   * withdrawing what it put there. Present only where the manifest requires
    * `@phis/server/cdn-publish:v1` and Core delivers it (`@phis/server` 0.8.1 on); never in an unverified
    * hook, which publishes nothing under the Site's name.
    */
@@ -710,7 +711,8 @@ export type PhisGroupsCapabilityV1 = {
    * Refused for a group this Add-on does not own, and for somebody who is not a member of the Site --
    * a row owned by an account that cannot sign in here is a row nobody can reach. Refused as well where
    * the Site writes these members (`groupWriter.members: "site"`) and for a group the manifest declares:
-   * those are filled in the Site's group administration, and one membership has one writer.
+   * those are filled in the Site's group administration, directly or by invitation, and one membership has
+   * one writer.
    */
   addMember(input: { groupId: number; userId: number; level: PhisGroupLevel }): Promise<boolean>;
   /** Takes somebody out again. False where there was nothing to take out. Refused where `addMember` is. */

@@ -295,12 +295,14 @@ export type PhisTaxCalculation = {
 };
 
 /**
- * A recorded tax: a `sale` (from a calculation) or a `reversal` (of a sale). Amounts are magnitudes; the
- * kind says the direction. A reversal's lines name the sale's lines by `reference`.
+ * A recorded tax: a `sale` (from a calculation), a `reversal` (of a sale) or a `reinstatement` (of a
+ * reversal). Amounts are magnitudes; the kind says the direction. A reversal's lines name the sale's lines by
+ * `reference`.
  */
 export type PhisTaxTransaction = {
   id: PhisTaxTransactionId;
-  kind: "sale" | "reversal";
+  /** `reinstatement`: takes one reversal back; its amounts count like a sale's, on the day it was made. */
+  kind: "sale" | "reversal" | "reinstatement";
   profileKey: string;
   providerKey: string;
   /**
@@ -308,11 +310,11 @@ export type PhisTaxTransaction = {
    * the Accounting report; Core refuses `stated` where a tax service's profile and the payment's differ in mode.
    */
   mode: "test" | "live";
-  /** The sale's reference for a `sale`; the credit note's, refund's or write-off's for a `reversal`. */
+  /** The sale's reference for a `sale`; the credit note's, refund's or write-off's for a `reversal`; the caller's for a `reinstatement`. */
   reference: string;
-  /** The calculation recorded; `null` for a reversal. */
+  /** The calculation recorded; `null` for a reversal and a reinstatement. */
   calculationId: PhisTaxCalculationId | null;
-  /** The sale a reversal reverses; `null` for a sale. */
+  /** The sale a reversal reverses, or the reversal a reinstatement takes back; `null` for a sale. */
   reversesId: PhisTaxTransactionId | null;
   /** When the liability arose. */
   postedAt: string;
@@ -435,12 +437,21 @@ export interface PhisTaxesCapabilityV1 {
     country: string;
     level: "format" | "registry";
   }): Promise<PhisTaxIdCheck>;
+  /**
+   * Takes a whole reversal back, for one whose credit note could not be issued: what it gave back counts as sold
+   * again and can be reversed anew under a new key (the taken-back reversal's own key is refused). Under
+   * `reverse`. Once per reversal; the same key answers the same transaction. Refused (`invalid_state`) for a
+   * sale, a reversal taken back already, one a standing document names, one that belongs to a payment's refund,
+   * and under a tax service's profile, which cannot do it yet.
+   */
+  reinstate(input: { transactionId: PhisTaxTransactionId; idempotencyKey: string; reference: string }): Promise<PhisTaxTransaction>;
   /** The consumer's own only; `null` otherwise. Under `read`. */
   getCalculation(calculationId: PhisTaxCalculationId): Promise<PhisTaxCalculation | null>;
   getTransaction(transactionId: PhisTaxTransactionId): Promise<PhisTaxTransaction | null>;
   /**
-   * The consumer's own transactions, oldest first, by `reference` or by the sale they reverse
-   * (`reversesId`, which finds the reversals of one sale); exactly one of the two. Under `read`.
+   * The consumer's own transactions, oldest first, by `reference` or by the transaction they answer
+   * (`reversesId`, which finds the reversals of one sale or the reinstatement of one reversal); exactly one of
+   * the two. Under `read`.
    */
   listTransactions(input: { reference?: string; reversesId?: PhisTaxTransactionId }): Promise<readonly PhisTaxTransaction[]>;
 }
@@ -522,7 +533,12 @@ export interface PhisTaxProviderV1 {
   record(input: PhisTaxProviderCommand & { action: "record" }): Promise<PhisTaxProviderExecution>;
   reverse(input: PhisTaxProviderCommand & { action: "reverse" }): Promise<PhisTaxProviderExecution>;
   /** Settles an `unknown`: replays the same key within its window or finds the transaction by its reference. Never records twice. */
-  recover(input: { command: PhisTaxProviderCommand; binding: PhisPaymentProviderBinding | null }): Promise<PhisTaxProviderExecution>;
+  recover(input: {
+    command: PhisTaxProviderCommand;
+    binding: PhisPaymentProviderBinding | null;
+    /** As `PhisPaymentProviderV1.recover`'s: ISO instant at which Core reserved the command; not sent before. */
+    submittedAt: string;
+  }): Promise<PhisTaxProviderExecution>;
 }
 
 /*

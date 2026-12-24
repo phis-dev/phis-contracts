@@ -94,7 +94,7 @@ export type PhisModulePackageEntry = {
    * The Areas the Module may serve, and the only place a package states them.
    *
    * Here and not in the Module's definition, because the reader that needs them first cannot run the
-   * definition: `phis module` writes one Client projection per Area and must know, without loading a
+   * definition: `phis-site module` writes one Client projection per Area and must know, without loading a
    * stranger's code, which packages' Client doors belong in which. A definition that stated them as
    * well would be a second answer that can disagree with this one; the generated projection hands
    * these to the definition instead.
@@ -109,7 +109,7 @@ export type PhisModulePackageEntry = {
  * What a Module package says about itself, without being run.
  *
  * A Module is compiled UI code: React, the Site's bundler, four fixed entry points. Reading a category
- * out of it means executing a stranger's package inside whatever process asked -- the `phis` CLI, or a
+ * out of it means executing a stranger's package inside whatever process asked -- the `phis-site` CLI, or a
  * marketplace taking a submission. Neither should, so the package states it instead, in the one file it
  * already has and that a registry serves without anybody fetching a tarball.
  *
@@ -118,7 +118,7 @@ export type PhisModulePackageEntry = {
  * that never reaches phi-server at all. Same package, same version, different readers.
  *
  * Written by the author, like every other field in that file, and their responsibility to keep true to
- * their own Modules. Nothing compares the two automatically: `phis module` can say whether the entries
+ * their own Modules. Nothing compares the two automatically: `phis-site module` can say whether the entries
  * are there and well formed, but whether `events` is the right answer for that Module is a judgement
  * only the author holds. A package that says nothing here, or says it wrongly, is refused by a
  * marketplace rather than listed on a guess.

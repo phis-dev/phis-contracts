@@ -499,6 +499,11 @@ export type PhisPaymentCheckoutPlan =
       expiresAt: string | null;
     };
 
+/**
+ * `captured` with `capturedMinor` "0" is a payment that a customer's code brought to nothing: only where
+ * `totals.total` is "0" too, and only under `promotionCodes: "provider"`. It is paid (`capturedAt`), settles
+ * nothing and cannot be refunded.
+ */
 export type PhisPaymentStatus =
   | "created"
   | "awaiting_customer"
@@ -567,6 +572,10 @@ export const PhisPaymentFlag = {
    * replacement attempt are refused (`reconciliation_required`) until recovery establishes the outcome.
    */
   ReconciliationRequired: 1 << 0,
+  /** A dispute (chargeback) of this payment is open. Its money may already be off the balance (`listSettlements`). */
+  Disputed: 1 << 1,
+  /** A dispute was lost. `capturedMinor` stays as it was; the consumer decides what the sale still grants. */
+  DisputeLost: 1 << 2,
 } as const;
 
 export type PhisPaymentInitiator = "customer" | "merchant" | "schedule" | "provider";
@@ -611,10 +620,19 @@ export type PhisPaymentInterval = { unit: "day" | "week" | "month" | "year"; cou
  * refuses a policy with a later day, so with a grace of 0 there is no retry and a declined renewal ends the
  * subscription at once. At most 8 attempts. When they are used up Core charges nothing more on its own;
  * the customer may still pay the open period (`settleSubscription`) until the grace ends, and a period
- * still unpaid then has failed and the subscription is `canceled`.
+ * still unpaid then has failed and the subscription is `canceled`. An attempt that could not be made at all
+ * is not a decline (`unavailableDays`).
  */
 export type PhisPaymentDunningPolicy = {
   retryAfterDays: readonly number[];
+  /**
+   * Whole days, 0 to 30, that Core adds to an open period's `graceEndsAt` once an attempt to charge it could
+   * not be made at all: the profile is disabled, the grant withdrawn, the Provider or the tax engine not
+   * reachable. Added once per period; Core caps the sum with `graceDays` below the shortest period. The
+   * period then fails only after its `graceEndsAt` AND after attempts that could not be made on three
+   * different days, so an outage ends no subscription.
+   */
+  unavailableDays: number;
 };
 
 /**
@@ -695,7 +713,9 @@ export type PhisPaymentSubscriptionTerm = {
  * was sold is switched on is the consumer's knowledge alone.
  *
  * A period still unpaid when the subscription's grace ends (`PhisPaymentSubscriptionPeriod.graceEndsAt`)
- * fails, and the subscription ends (`canceled`), in every mode.
+ * fails, and the subscription ends (`canceled`), in every mode. Under `automatic`, a period Core could not
+ * charge waits longer (`PhisPaymentDunningPolicy.unavailableDays`), and never ends while a payment of it is
+ * unresolved, since money may have moved.
  */
 export type PhisPaymentSubscription = {
   id: PhisPaymentSubscriptionId;
@@ -753,6 +773,13 @@ export const PhisPaymentSubscriptionFlag = {
    * nothing: the attempt is postponed as for an unreachable Provider. Set and cleared with `payment.changed`.
    */
   TaxRefused: 1 << 2,
+  /**
+   * Under `automatic`: Core could not even try to charge the open period on two different days, for a reason
+   * that is the merchant's or the Provider's, never the payer's. Set together with `past_due`, cleared when
+   * an attempt is made, and kept on a subscription that ended for it, so the consumer tells the customer the
+   * right reason.
+   */
+  ChargeUnavailable: 1 << 3,
 } as const;
 
 export type PhisPaymentSubscriptionPeriod = {
@@ -783,6 +810,8 @@ export type PhisPaymentSubscriptionPeriod = {
   /**
    * When the period fails if it is still unpaid: `startsAt` plus the subscription's `graceDays`; under
    * `invoice` its invoice's due date plus `graceDays` (`startsAt` plus `graceDays` until one is issued).
+   * Under `automatic` Core moves it on by the policy's `unavailableDays`, once, where an attempt could not be
+   * made; bound entitlements and the subscription's end follow this one date.
    */
   graceEndsAt: string;
   /** The change that opened this period, the first of its term; `null` for every other period. */
@@ -977,9 +1006,20 @@ export type PhisPaymentRefund = {
   amount: PhisPaymentMoney;
   /** The tax or discount share of this refund: under `stated` the reversal's tax, else what the Provider reports; informational. */
   additions: readonly PhisPaymentAddition[] | null;
+  /**
+   * `succeeded` is not final: a Provider may report later that the money came back (`failed`).
+   * `refundedMinor` follows; a recorded tax reversal and an issued credit note stand, since the customer is
+   * still owed the money.
+   */
   status: "pending" | "succeeded" | "failed" | "canceled";
   /** Under `stated`: the reversal Core recorded once the refund succeeded; `null` until then and otherwise. */
   taxTransactionId: PhisTaxTransactionId | null;
+  /** When Core first observed it `succeeded`; set once, never moved. On a `failed` refund it says that it had succeeded. */
+  succeededAt: string | null;
+  /** The failed refund this one makes good (`refund` input `replaces`); `null` otherwise. */
+  replacesId: PhisPaymentRefundId | null;
+  /** The key its consumer asked for it with; `null` for a refund made outside PhiS, and for an observer. */
+  idempotencyKey: string | null;
 };
 
 export type PhisPaymentCommandResult = {
@@ -1001,7 +1041,8 @@ export type PhisPaymentCreateInput = {
   returnPath: string;
   /**
    * Also store the method the customer pays with, for this payer. Only for a method that declares
-   * `stored.setup` with `with-payment`, and only under a grant that includes `method-store`.
+   * `stored.setup` with `with-payment`, and only under a grant that includes `method-store`. Refused with
+   * `promotionCodes: "provider"`: a code that brings the payment to nothing leaves no method to store.
    */
   store?: { payerReference: string } | null;
   /**
@@ -1152,6 +1193,12 @@ export interface PhisPaymentsCapabilityV1 {
   getOperation(operationId: PhisPaymentOperationId): Promise<PhisPaymentOperation | null>;
   /** As `get`: the consumer's own payment's refund, or one of a payment this Add-on observes. */
   getRefund(refundId: PhisPaymentRefundId): Promise<PhisPaymentRefund | null>;
+  /**
+   * Every refund of one payment, oldest first, failed ones and those made outside PhiS included; at most 500.
+   * As `getRefund`: the consumer's own under `read`, or one this Add-on observes; empty where the payment is
+   * unknown to it.
+   */
+  listRefunds(paymentId: PhisPaymentId): Promise<readonly PhisPaymentRefund[]>;
   /** Customer continuation; never captures a manually authorized payment. */
   complete(input: PhisPaymentCommandInput): Promise<PhisPaymentCommandResult>;
   /** Explicit bounded reconciliation that may update state and enqueue a consumer event. */
@@ -1172,6 +1219,13 @@ export interface PhisPaymentsCapabilityV1 {
      * reverses once the refund has succeeded.
      */
     tax?: "all" | readonly { reference: string; minor: string }[] | null;
+    /**
+     * A refund of the same payment that had succeeded and then failed, which this one makes good: same
+     * `minor`, not made good yet. Core records no second reversal: once this one succeeded it carries the
+     * first one's `taxTransactionId`. Refused (`invalid_state`) for any other refund, and together with `tax`
+     * (`invalid_input`).
+     */
+    replaces?: PhisPaymentRefundId | null;
   }): Promise<PhisPaymentCommandResult>;
   getStoredMethod(storedMethodId: PhisPaymentStoredMethodId): Promise<PhisPaymentStoredMethod | null>;
   /** The payer's stored methods under one profile, newest first; ended ones included. */
@@ -1201,7 +1255,8 @@ export interface PhisPaymentsCapabilityV1 {
   /**
    * Stores the agreement and opens its first payment, which under `automatic` also stores the method the
    * customer pays with. The subscription is `pending` until that payment is captured and `canceled` if it
-   * never is. `provider-managed` is refused with `unsupported_operation` until it is built.
+   * never is. `provider-managed` is refused with `unsupported_operation` until it is built. `automatic` is
+   * refused where the first payment's pricing says `promotionCodes: "provider"` (as `create` with `store`).
    *
    * Under `invoice` no payment is opened and no checkout: staff start it for a customer, `methodKey`,
    * `checkoutKind` and `returnPath` are ignored, and the answer's `payment` is `null`. The subscription is
@@ -1352,6 +1407,9 @@ export type PhisPaymentProviderStoredMethod = {
   expiresAt: string | null;
 };
 
+/** `open`: a dispute (also an inquiry or an appeal) waits. `won`: closed without loss. `lost`: decided against the merchant. */
+export type PhisPaymentDisputeState = "open" | "won" | "lost";
+
 export type PhisPaymentProviderObservation = {
   binding: PhisPaymentProviderBinding;
   merchantIdentity: string;
@@ -1378,6 +1436,12 @@ export type PhisPaymentProviderObservation = {
    * for a `create` that carried `store`.
    */
   storedMethod?: PhisPaymentProviderStoredMethod | null;
+  /**
+   * The payment's disputes in one word: `open` while any is open, else `lost` where any was lost, else `won`.
+   * Absent or `null`: none, or the Provider does not report them. It changes no captured or refunded amount:
+   * what moved on the balance is a settlement record. May go from `lost` back to `open` or `won` (an appeal).
+   */
+  dispute?: PhisPaymentDisputeState | null;
 };
 
 export type PhisPaymentProviderCommand = {
@@ -1418,7 +1482,10 @@ export type PhisPaymentProviderCommand = {
       /**
        * Charges a stored method without the customer. Sent only for a method whose probe declared
        * `stored`. Answers `rejected` with `customer_action_required` when the payer has to return, with
-       * `stored_method_unavailable` when the method is gone, and with `payment_declined` otherwise.
+       * `stored_method_unavailable` when the method is gone, and with `payment_declined` where the payer's
+       * side declined it: these three count as an attempt. Every other code (`provider_unavailable`,
+       * `profile_unavailable`, `rate_limited`, `provider_rejected`, ...) says that no charge was made for a
+       * reason that is not the payer's: it uses no attempt.
        */
       action: "charge";
       storedMethod: PhisPaymentProviderBinding;
@@ -1457,6 +1524,13 @@ export type PhisPaymentProviderNotification =
   | { outcome: "rejected" }
   | { outcome: "unavailable" };
 
+/**
+ * How old a command must be before a Provider may conclude from its absence that it never arrived. A Provider
+ * that lists its records completely and finds nothing answers `rejected` with `provider_unavailable`, and only
+ * from this age on.
+ */
+export const PHIS_PAYMENT_RECOVERY_ABSENCE_SECONDS = 600;
+
 export interface PhisPaymentProviderV1 {
   probe(input: {
     amount: PhisPaymentMoney;
@@ -1479,6 +1553,12 @@ export interface PhisPaymentProviderV1 {
   recover(input: {
     command: PhisPaymentProviderCommand;
     binding: PhisPaymentProviderBinding | null;
+    /**
+     * ISO instant at which Core reserved the command: it was not sent before, and Core sends it once, within its
+     * call timeout after this. Bounds the search at the Provider and dates the absence
+     * (`PHIS_PAYMENT_RECOVERY_ABSENCE_SECONDS`).
+     */
+    submittedAt: string;
   }): Promise<PhisPaymentProviderExecution>;
   verifyNotification(input: {
     method: string;
@@ -1546,7 +1626,8 @@ export interface PhisPaymentProviderV1 {
   /**
    * What the payment's capture and each of its refunds settled on the merchant's balance. Required of a
    * Provider that declares `SettlementRecords` on any method. `partial`: a record the Provider books later
-   * is still missing; Core asks again until `complete` covers the capture and every succeeded refund.
+   * is still missing, also while the movement of a dispute or of a returned refund is missing; Core asks again
+   * until `complete` covers the capture and every succeeded refund.
    */
   observeSettlements?(input: {
     /** The payment's binding. */
@@ -1656,6 +1737,10 @@ export type PhisPaymentSignedMoney = {
   minor: string;
 };
 
+/** What a balance movement was. */
+export type PhisPaymentSettlementKind =
+  | "capture" | "refund" | "refund-returned" | "dispute" | "dispute-returned" | "adjustment";
+
 /**
  * What one balance movement of a payment did to the merchant's balance at the Provider: a capture, a
  * refund, a refund that failed and came back, a dispute's withdrawal or its reversal, a later adjustment.
@@ -1681,7 +1766,9 @@ export type PhisPaymentSignedMoney = {
 export type PhisPaymentSettlement = {
   id: PhisPaymentSettlementId;
   paymentId: PhisPaymentId;
-  /** The refund this movement belongs to (also a failed refund coming back); `null` for the payment's own capture and its disputes. */
+  /** What the movement was; `refundId` is set exactly for `refund` and `refund-returned`. */
+  kind: PhisPaymentSettlementKind;
+  /** The refund this movement belongs to (also a failed refund coming back); `null` for every other kind. */
   refundId: PhisPaymentRefundId | null;
   /** The Provider's id of the record, unique per profile (Stripe: the balance transaction `txn_...`). */
   reference: string;
@@ -1706,7 +1793,7 @@ export type PhisPaymentSettlement = {
 
 /** One settlement as the Provider reports it; Core adds the ids and checks the sum. */
 export type PhisPaymentProviderSettlement = Omit<PhisPaymentSettlement, "id" | "paymentId" | "refundId" | "recordedAt"> & {
-  /** The refund's binding where the movement belongs to a refund; `null` for the payment's capture and its disputes. */
+  /** The refund's binding where the movement belongs to a refund (`kind` `refund`, `refund-returned`); `null` otherwise. */
   refund: PhisPaymentProviderBinding | null;
 };
 
@@ -1731,6 +1818,12 @@ export function isPhisPaymentSettlementBalanced(
 }
 
 export interface PhisPaymentNotificationsCapabilityV1 {
+  /**
+   * `ignored`: nothing of this profile is concerned. That includes a verified delivery naming a payment Core does
+   * not have (another Site, environment or integration on the same merchant account): answer 2xx, a repeat changes
+   * nothing. Not so for a Provider's own reference (not a Core id) while a creation under the profile is
+   * unresolved and has no binding: the delivery may be faster than Core, and is refused to be sent again.
+   */
   receive(input: {
     profileKey: string;
   }): Promise<{ outcome: "processed" | "duplicate" | "ignored" }>;
@@ -1946,6 +2039,12 @@ export type PhisPaymentDiscount = {
   reference: string;
   label: string;
   minor: string;
+  /**
+   * The line items it reduces, by `reference` (`shipping` for the shipping), each once; Core spreads it over these
+   * alone when it calculates tax, and refuses one that is more than they cost. Absent: over every line and the
+   * shipping.
+   */
+  lines?: readonly string[];
 };
 
 /**
