@@ -1000,6 +1000,16 @@ export type PhisPaymentOperation = {
   errorCode: PhisPaymentErrorCode | null;
 };
 
+/** A refund the merchant paid back himself (a bank transfer, cash), which the Provider knows nothing of. */
+export type PhisPaymentRecordedRefund = {
+  /** When the merchant paid it; never in the future, and never on a day (in the Site's time zone) before the payment was created. */
+  paidAt: string;
+  /** What the merchant noted, 1 to 500 characters; `null` for an observer. */
+  note: string | null;
+  /** The person who recorded it, set by Core; `null` for the operator, a job, an event, a person who is gone, and for an observer. */
+  recordedBy: PhisEntitlementSubject | null;
+};
+
 export type PhisPaymentRefund = {
   id: PhisPaymentRefundId;
   paymentId: PhisPaymentId;
@@ -1014,12 +1024,17 @@ export type PhisPaymentRefund = {
   status: "pending" | "succeeded" | "failed" | "canceled";
   /** Under `stated`: the reversal Core recorded once the refund succeeded; `null` until then and otherwise. */
   taxTransactionId: PhisTaxTransactionId | null;
-  /** When Core first observed it `succeeded`; set once, never moved. On a `failed` refund it says that it had succeeded. */
+  /**
+   * When Core first observed it `succeeded`; set once, never moved. On a `failed` refund it says that it had succeeded.
+   * On a recorded refund it is when it was recorded; the day the merchant paid is `recorded.paidAt`.
+   */
   succeededAt: string | null;
-  /** The failed refund this one makes good (`refund` input `replaces`); `null` otherwise. */
+  /** The failed refund this one makes good (input `replaces` of `refund` or `recordRefund`); `null` otherwise. */
   replacesId: PhisPaymentRefundId | null;
-  /** The key its consumer asked for it with; `null` for a refund made outside PhiS, and for an observer. */
+  /** The key its consumer asked for it with (`refund` or `recordRefund`); `null` for a refund made outside PhiS, and for an observer. */
   idempotencyKey: string | null;
+  /** Set exactly for a refund recorded with `recordRefund`; `null` for every refund the Provider knows. */
+  recorded: PhisPaymentRecordedRefund | null;
 };
 
 export type PhisPaymentCommandResult = {
@@ -1194,7 +1209,8 @@ export interface PhisPaymentsCapabilityV1 {
   /** As `get`: the consumer's own payment's refund, or one of a payment this Add-on observes. */
   getRefund(refundId: PhisPaymentRefundId): Promise<PhisPaymentRefund | null>;
   /**
-   * Every refund of one payment, oldest first, failed ones and those made outside PhiS included; at most 500.
+   * Every refund of one payment, oldest first, failed ones, those made outside PhiS and those recorded included;
+   * at most 500.
    * As `getRefund`: the consumer's own under `read`, or one this Add-on observes; empty where the payment is
    * unknown to it.
    */
@@ -1225,6 +1241,20 @@ export interface PhisPaymentsCapabilityV1 {
      * first one's `taxTransactionId`. Refused (`invalid_state`) for any other refund, and together with `tax`
      * (`invalid_input`).
      */
+    replaces?: PhisPaymentRefundId | null;
+  }): Promise<PhisPaymentCommandResult>;
+  /**
+   * Records money the merchant paid back himself. Core sends nothing to the Provider. The limits and the rules of
+   * `tax` and `replaces` are those of `refund`, and the refund is `succeeded` at once. `paidAt` is when the
+   * merchant paid: never in the future, and never on a day (in the Site's time zone) before the payment was
+   * created. `note` has 1 to 500 characters. The grant operation `refund` and the merchant action `refund` cover
+   * it. It cannot be undone.
+   */
+  recordRefund(input: PhisPaymentCommandInput & {
+    minor: string;
+    paidAt: string;
+    note: string;
+    tax?: "all" | readonly { reference: string; minor: string }[] | null;
     replaces?: PhisPaymentRefundId | null;
   }): Promise<PhisPaymentCommandResult>;
   getStoredMethod(storedMethodId: PhisPaymentStoredMethodId): Promise<PhisPaymentStoredMethod | null>;
@@ -1370,7 +1400,8 @@ export interface PhisPaymentsCapabilityV1 {
   subscriptionCredit(subscriptionId: PhisPaymentSubscriptionId): Promise<{ credit: PhisPaymentMoney; at: string; periodIndex: number } | null>;
   /**
    * What a payment and its refunds settled at the Provider, oldest first; empty until the Provider
-   * reported it. Under the grant `settlement-read`, and only for an acting user with the Site role Admin or
+   * reported it. It covers the capture and every succeeded refund the Provider knows; a recorded refund has none.
+   * Under the grant `settlement-read`, and only for an acting user with the Site role Admin or
    * Accountant (`forbidden` otherwise, and without an acting user).
    */
   listSettlements(paymentId: PhisPaymentId): Promise<readonly PhisPaymentSettlement[]>;
@@ -1627,7 +1658,7 @@ export interface PhisPaymentProviderV1 {
    * What the payment's capture and each of its refunds settled on the merchant's balance. Required of a
    * Provider that declares `SettlementRecords` on any method. `partial`: a record the Provider books later
    * is still missing, also while the movement of a dispute or of a returned refund is missing; Core asks again
-   * until `complete` covers the capture and every succeeded refund.
+   * until `complete` covers the capture and every succeeded refund the Provider knows.
    */
   observeSettlements?(input: {
     /** The payment's binding. */
@@ -1857,8 +1888,9 @@ export type PhisPaymentGrantedOperation =
  * Who may take a merchant action (capture, refund, cancel) on a payment. A person acting through the
  * consumer meets `requires` (any one condition on the consumer's own ladder, `PhisLevelRequirement`); the
  * Site's Admin and an authenticated operator always may, so an empty `requires` admits those two and nobody
- * else. An action absent from the grant is nobody's. A job or an event handler of the consumer is listed by id. An action that comes from a
- * bridged external system runs through the bridge Add-on's own event handler (listed in `events`); a
+ * else. `refund` covers `recordRefund`. An action absent from the grant is nobody's. A job or an event handler
+ * of the consumer is listed by id. An action that comes from a bridged external system runs through the
+ * bridge Add-on's own event handler (listed in `events`); a
  * verified hook is none of these. An optional `hooks` list may be added later (additive).
  */
 export type PhisPaymentMerchantActionPolicy = {

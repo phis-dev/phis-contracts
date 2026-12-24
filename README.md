@@ -67,7 +67,8 @@ Breaking: payments, taxes, `assets:v1 usage`, `cdn-publish:v1` and the Site tran
 - **Disputes**: `PhisPaymentDisputeState`, `PhisPaymentProviderObservation.dispute?`, `PhisPaymentFlag.Disputed`
   and `DisputeLost`, and a required `kind` (`PhisPaymentSettlementKind`) on every settlement record.
 - **Refunds**: `succeeded` may turn `failed` later; `PhisPaymentRefund` gains `succeededAt`, `replacesId` and
-  `idempotencyKey`, `refund` takes `replaces?`, and `listRefunds` lists a payment's refunds.
+  `idempotencyKey`, `refund` takes `replaces?`, and `listRefunds` lists a payment's refunds. `recordRefund`
+  records money the merchant paid back himself, and `PhisPaymentRefund.recorded` tells such a refund apart.
 - **Zero and unknown**: `captured` with `capturedMinor` "0" where a customer's code covered everything;
   `receive` answers `ignored` for a payment Core does not have.
 - **`PhisPaymentDiscount.lines?`**: the lines a discount reduces.
@@ -625,7 +626,8 @@ stated as a discount with the reserved reference `reverse-charge`.
 `totals.instrumentCountry` is the card's issuing country, kept as tax evidence. A dispute is part of the
 Provider's observation (`dispute`) and shows as the flags `Disputed` and `DisputeLost`; what it moved is a
 settlement record of `kind` `dispute` or `dispute-returned`. A refund that succeeded may later turn `failed`;
-`refund` with `replaces` makes it good without a second tax reversal.
+`refund` with `replaces` makes it good without a second tax reversal. Money the merchant paid back himself (a
+bank transfer, cash) is written with `recordRefund`, which sends nothing to the Provider and cannot be undone.
 
 See the normative [Payment contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS.md)
 and [Stripe/profile contract](https://github.com/phis-dev/phis-server/blob/main/PAYMENTS_STRIPE.md).
