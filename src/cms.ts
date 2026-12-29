@@ -294,6 +294,7 @@ export const PhiCmsFlags = {
   MobileOnly: 1 << 2,
   DesktopOnly: 1 << 3,
   Collapsed: 1 << 4,
+  /** A node that translates its own text leaves it as written. Wins over `StoredTranslationsOnly`. */
   NoTranslate: 1 << 5,
   NoIndex: 1 << 6,
   /*
@@ -314,6 +315,13 @@ export const PhiCmsFlags = {
    * opposite answer, and stays unassigned so a record that was not swept reads as nothing.
    */
   MobileColumn: 1 << 18,
+  /**
+   * A node that translates its own text shows only translations that are already stored: none is made for
+   * it, and the whole text stands in its source language as soon as one part has none. For texts read in a
+   * translation somebody checked, such as terms and a privacy notice. The middle answer between no bit
+   * (translated automatically) and `NoTranslate`.
+   */
+  StoredTranslationsOnly: 1 << 19,
   /*
    * An Overlay's behaviour, carried in its config's `flags` the same way. The bits name the departure
    * from the Overlay's defaults, so an unset flag set is the plain Overlay: a close button, Escape
