@@ -207,7 +207,7 @@ export type PhisAddonCapabilities = {
  *
  * An Add-on says that something happened; Core writes one outbox row per Add-on of this Site that
  * declares a handler for the event, and delivers them the way it delivers its own events -- after the
- * fact, in order, retried until they arrive. Emitting is only a write to the outbox, so it is cheap and
+ * fact, in the order one Add-on emitted them, retried until they arrive. Emitting is only a write to the outbox, so it is cheap and
  * never waits for a listener.
  *
  * `facts` are values about what happened, as JSON, bounded in size, and never references into another

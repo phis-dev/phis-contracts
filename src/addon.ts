@@ -832,9 +832,13 @@ export const PHIS_ADDON_EVENTS_STALL_MINUTES_DEFAULT = 30;
 /**
  * How Core judges the delivery of the events an Add-on handles (`PhisAddonManifestV1.eventDelivery`).
  *
- * A field of its own beside `eventHandlers` rather than a property of each handler: events reach an Add-on
- * in one ordered stream per Site, so a handler that fails holds up every event after it, and "stalled" is
- * said of the stream, not of one handler. Not under `emits` or `events:v1` either, which are what the
+ * Events reach an Add-on in the order they happened per subject: a thread, a person, a product, a payment or
+ * a subscription together with its payments and documents, everything one Add-on emits. A handler that fails
+ * holds up the later events about that subject and no others, and nothing may be assumed about the order
+ * across subjects.
+ *
+ * A field of its own beside `eventHandlers` rather than a property of each handler: "stalled" is said of what
+ * the Add-on is owed on a Site, not of one handler. Not under `emits` or `events:v1` either, which are what the
  * Add-on sends.
  *
  * `stallAfterMinutes`: how long the oldest event this Add-on is owed on a Site may wait before Core raises

@@ -342,7 +342,8 @@ export type PhisNoticesCapabilityV1 = {
    *
    * An open one gets `occurrences + 1`, `lastRaisedAt` and the new `params` -- no new message, no unread,
    * no mail. A resolved one is reopened in the same Thread with a new message from the topic's `lines`,
-   * which is unread again and, for a Warning or an Error, mails the audience.
+   * which is unread again and, for a Warning or an Error, mails the audience. While a Warning or an Error
+   * stays open, Core mails its audience again once a day, so resolve it as soon as its cause is gone.
    */
   raise(input: {
     topic: string;

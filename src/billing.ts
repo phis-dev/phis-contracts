@@ -582,7 +582,8 @@ export const PHIS_BILLING_DOCUMENT_NUMBER_MAX_LENGTH = 40;
  * Numbers are allocated by `issue`, atomically and without gaps, in the document's transaction; a voided
  * document's number is a used number, not a gap. Once a series has numbered a document (`Used`), its key,
  * template and reset never change and its kinds can only grow; a new template is a new series with the
- * same key, which closes the old one in the same step. At most one open series per key.
+ * same key, which closes the old one in the same step. At most one open series per key. A template the Site
+ * has numbered by before goes on behind the highest number it gave.
  *
  * The customer number series (`PHIS_BILLING_CUSTOMER_NUMBER_SERIES_KEY`) follows the same template, reset
  * and versioning; its year and month are those of the day a person is given their number, and a number
