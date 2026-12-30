@@ -508,3 +508,15 @@ test("a button's key is no other field's, its word has one separator, and key an
     /derive\.from names "go", a button/u,
   );
 });
+
+test("a submit carries a condition that holds it back, on form and controller values only", () => {
+  const submit = (disabledWhen, fields = [{ key: "coupon", fieldProviderKey: "@phis/test/forms/fields/text" }]) =>
+    parsePhiFormDescriptor({ schemaVersion: 1, key: "checkout", fields, submit: { disabledWhen } }).submit;
+  const onForm = { source: "form", valuePath: "coupon", operator: "truthy" };
+  assert.deepEqual(submit(onForm).disabledWhen.valuePath, "coupon");
+  assert.equal(submit({ source: "controller", controllerAddress: "controller:@phis/x/forms:main", valuePath: "a", operator: "truthy" }).disabledWhen.source, "controller");
+  assert.equal("disabledWhen" in parsePhiFormDescriptor({ schemaVersion: 1, key: "k", fields: [], submit: { align: "end" } }).submit, false);
+  assert.throws(() => submit({ source: "row", valuePath: "a", operator: "truthy" }), /submit\.disabledWhen may use only form or controller/u);
+  assert.throws(() => submit({ nonsense: true }), /submit\.disabledWhen must be a valid/u);
+  assert.throws(() => submit({ source: "form", valuePath: "coupon", operator: "optionFlag", flag: 1 }), /submit\.disabledWhen reads the option chosen in "coupon"/u);
+});

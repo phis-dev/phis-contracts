@@ -471,6 +471,11 @@ export type PhiFormSubmitDescriptor = {
    * nothing about itself puts its control on, including the label column a Form Layout may move.
    */
   control?: PhiFormResponsiveGridRange;
+  /**
+   * Where it holds, the Form is not submitted: its submit button is disabled and no other way submits it
+   * either. A condition like a field's `disabledWhen` (sources `form` and `controller`).
+   */
+  disabledWhen?: PhiRuntimeConditionExpression;
 };
 
 /** What a submit says where the descriptor names nothing: the form's own word for it, else "Submit". */
@@ -1008,17 +1013,27 @@ function readOptionFlags(value: unknown, path: string) {
 function assertOptionFlagConditionsNameChoiceFields(fields: readonly PhiFormFieldDescriptor[], path: string) {
   fields.forEach((field, index) => {
     for (const [name, expression] of [["visibleWhen", field.visibleWhen], ["disabledWhen", field.disabledWhen]] as const) {
-      for (const condition of collectPhiRuntimeValueConditions(expression)) {
-        if (condition.operator !== "optionFlag") continue;
-        const chosenIn = fields.find((other) => other.key === condition.valuePath);
-        if (!chosenIn || chosenIn === field || (!chosenIn.options && !chosenIn.optionsProvider)) {
-          throw new Error(
-            `${path}[${index}].${name} reads the option chosen in "${condition.valuePath}", which is no other field of this Form that offers options.`,
-          );
-        }
-      }
+      assertOptionFlagsReadChoiceFields(expression, fields, field, `${path}[${index}].${name}`);
     }
   });
+}
+
+/** One condition's `optionFlag` reads, each against a field that offers options and is not `self`. */
+function assertOptionFlagsReadChoiceFields(
+  expression: PhiRuntimeConditionExpression | undefined,
+  fields: readonly PhiFormFieldDescriptor[],
+  self: PhiFormFieldDescriptor | null,
+  where: string,
+) {
+  for (const condition of collectPhiRuntimeValueConditions(expression)) {
+    if (condition.operator !== "optionFlag") continue;
+    const chosenIn = fields.find((other) => other.key === condition.valuePath);
+    if (!chosenIn || chosenIn === self || (!chosenIn.options && !chosenIn.optionsProvider)) {
+      throw new Error(
+        `${where} reads the option chosen in "${condition.valuePath}", which is no other field of this Form that offers options.`,
+      );
+    }
+  }
 }
 
 /** A field's key or one of its `keys`: a dot path whose segments are none of them empty. */
@@ -1316,10 +1331,12 @@ function readSubmit(value: unknown): PhiFormSubmitDescriptor | undefined {
   }
   const label = value.label == null ? undefined : readTextDescriptor(value.label, "submit.label");
   const control = readPlacementPart(value.control, "submit.control");
+  const disabledWhen = readFormConditionExpression(value.disabledWhen, "submit.disabledWhen");
   return {
     ...(label ? { label } : {}),
     ...(align ? { align } : {}),
     ...(control ? { control } : {}),
+    ...(disabledWhen ? { disabledWhen } : {}),
   };
 }
 
@@ -1388,6 +1405,8 @@ export function parsePhiFormDescriptor(value: unknown): PhiFormDescriptor {
           ]),
         )
       : (() => { throw new Error("errors must be an object."); })();
+  const submit = readSubmit(value.submit);
+  assertOptionFlagsReadChoiceFields(submit?.disabledWhen, fields, null, "submit.disabledWhen");
   return {
     schemaVersion: PHI_FORM_DESCRIPTOR_SCHEMA_VERSION,
     key: readRequiredString(value.key, "key"),
@@ -1398,7 +1417,7 @@ export function parsePhiFormDescriptor(value: unknown): PhiFormDescriptor {
     errors,
     persistDraft: value.persistDraft == null ? undefined : value.persistDraft === true,
     guard: value.guard == null ? undefined : value.guard === true,
-    submit: readSubmit(value.submit),
+    submit,
   };
 }
 
